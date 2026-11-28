@@ -164,6 +164,14 @@
     .score-spalte{margin:0 auto}
     .kpis{grid-template-columns:1fr 1fr}.kpi{padding:12px}.kpi .v{font-size:19px}
   }
+  /* ---------- Schalter Nutzungsart ---------- */
+  .schalter{display:inline-flex;gap:2px;padding:3px;margin:0 0 14px;background:var(--card);border:1px solid var(--feld);border-radius:10px}
+  .schalter button{font:inherit;font-size:14px;font-weight:600;min-height:36px;padding:6px 16px;border:0;border-radius:7px;background:none;color:var(--muted);cursor:pointer}
+  .schalter button[aria-pressed="true"]{background:var(--accent);color:var(--accent-text)}
+  /* ---------- Ausgegraute Eingaben ---------- */
+  .fld.aus label,.fld.aus > small:not(.grund),.fld.aus .erkl{opacity:.45}
+  .fld.aus input,.fld.aus select{background:var(--line);color:var(--muted);border-style:dashed;opacity:.75;cursor:not-allowed;-webkit-text-fill-color:var(--muted)}
+  .fld small.grund{font-style:italic}
   /* ---------- PDF-Bericht (nur im Druck sichtbar) ---------- */
   #druck{display:none}
   @media print{
@@ -276,6 +284,147 @@ const neueId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() 
 /* =====================================================================
    MODELL: Stellplatz (Anzahl, Zusatzkaufpreis und Miete je Stück)
    ===================================================================== */
+/* =====================================================================
+   NUTZUNGSART: Vermietung oder Selbstnutzung
+   Zentrale Stelle dafür, welche Eingaben je Nutzungsart gelten.
+   ===================================================================== */
+class Nutzung {
+  static selbst(o) { return o.nutzung === 'selbst'; }
+
+  // Eingaben, die bei Selbstnutzung keine Bedeutung haben (art/jahre = Einordnung je Maßnahme)
+  static NUR_VERMIETUNG = ['kaltmiete','mietausfall','entgeltQuote','gebaeudewert','bodenwert','gebaeudeanteil',
+    'inventarND','ruecklageAnteil','afa','rnd','gutachtenKosten','art_massnahme','jahre'];
+
+  // Abweichende Beschriftungen und Info-Texte bei Selbstnutzung
+  static TEXTE = {
+    denkmal:{i:'Schaltet die Denkmalkosten frei, zeigt Hinweise zu Energieausweis und Genehmigungen und ergänzt Fragen in der Besichtigung. Der Steuerabzug nach § 10f wird je Maßnahme ausgewählt.'},
+    denkmalKosten:{i:'Vereinfachung ohne Maßnahmenliste: Dieser Betrag wird nach § 10f EStG angesetzt (10 Jahre je 9 %).'},
+    baujahr:{r:true, i:'Löst Hinweise aus. Für die Steuerermäßigung nach § 35c muss das Gebäude älter als zehn Jahre sein.'},
+    kaufpreis:{i:'Basis für Nebenkosten, Gesamtinvestition, Darlehen, Vergleich mit der Miete, Verkaufsprognose und Score.'},
+    sanierung:{i:'Zählt zur Gesamtinvestition und je nach Zahlungsart zum Finanzierungsbedarf. Steuervorteile gibt es nur je Maßnahme (§ 35a, § 35c, § 10f).'},
+    kaufvertrag:{r:false, i:'Bei Selbstnutzung nur informativ (PDF): Bei durchgehender Eigennutzung ist der Verkaufsgewinn steuerfrei.'},
+    uebergang:{i:'Ab diesem Monat zählen deine laufenden Kosten. Beginn der Haltedauer und Zeitpunkt des Eigenkapitals.'},
+    mietbeginn:{l:'Einzug (ersparte Miete ab)', h:'leer = ab Übergang', i:'Erst ab dem Einzug sparst du Miete. Bis dahin wird Leerstand angenommen, keine Vermietung. Der Abzug nach § 35c und § 10f gilt nur für Jahre mit Eigennutzung.'},
+    grest:{i:'Prozent vom Gesamtkaufpreis abzüglich Inventar, auf volle Euro abgerundet. Erhöht Gesamtinvestition und Finanzierungsbedarf. Nicht absetzbar.'},
+    notar:{i:'Vereinfachung: Prozent vom Gesamtkaufpreis. Erhöht Gesamtinvestition und Finanzierungsbedarf. Nicht absetzbar.'},
+    notarEUR:{i:'Erhöht Gesamtinvestition und Finanzierungsbedarf. Nicht absetzbar.'},
+    grundschuldEUR:{i:'Erhöht den Finanzierungsbedarf. Bei Selbstnutzung nicht absetzbar.'},
+    makler:{i:'Prozent vom Gesamtkaufpreis. Erhöht Gesamtinvestition und Finanzierungsbedarf. Nicht absetzbar.'},
+    maklerEUR:{i:'Ersetzt den Prozentsatz. Nicht absetzbar.'},
+    sonstigeNK:{i:'Erhöht Gesamtinvestition und Finanzierungsbedarf. Nicht absetzbar.'},
+    inventar:{i:'Mindert nur die Grunderwerbsteuer.'},
+    vergleichsmiete:{i:'Prüft die ersparte Miete. Fehlt diese, wird sie ersatzweise aus Mietspiegel × Wohnfläche geschätzt.'},
+    hausgeld:{i:'Nur informativ. Umlagefähige Kosten zahlt auch ein Mieter und werden deshalb auf beiden Seiten weggelassen.'},
+    verwaltung:{l:'Verwaltung (WEG)', i:'Wird gezahlt und erhöht deine Wohnkosten gegenüber der Kaltmiete. Nicht absetzbar.'},
+    ruecklage:{i:'Wird gezahlt und erhöht deine Wohnkosten. Nicht absetzbar.'},
+    sonstigeLaufend:{h:'Kosten, die ein Mieter nicht tragen würde; 0 = keine', i:'Wird gezahlt und erhöht deine Wohnkosten.'},
+    nichtUml:{i:'Vereinfachung, bis die drei Felder oben ausgefüllt sind. Erhöht deine Wohnkosten.'},
+    instandhaltung:{i:'Mal Wohnfläche: erhöht deine Wohnkosten und wirkt auf Vergleich, Prognose und Score.'},
+    zve:{i:'Nötig, wenn Steuervorteile (§ 35a, § 35c, § 10f) gewählt sind: Berechnung nach Tarif. Die Ermäßigungen wirken höchstens bis zur Höhe deiner Einkommensteuer.'},
+    veranlagung:{i:'Bestimmt Tarif und Soli-Freigrenze für die Steuervorteile.'},
+    kirchensteuer:{i:'Wirkt auf die Höhe der Steuervorteile.'},
+    steuerMonate:{i:'Zeitpunkt der Erstattung in der Vergleichsrechnung. Bei Lohnsteuerfreibetrag 0 eintragen.'},
+    wertsteigerung:{i:'Bestimmt Immobilienwert im Diagramm sowie Verkaufswert und den Vergleich Kaufen oder Mieten.'},
+    mietsteigerung:{h:'Entwicklung der vergleichbaren Miete', i:'So stark steigt die Miete, die du sonst zahlen müsstest.'},
+    verkaufDatum:{i:'Ende des Vergleichszeitraums. Bei durchgehender Eigennutzung ist der Gewinn steuerfrei.'},
+    vfe:{i:'Mindert den Verkaufserlös. Lässt sich ohne Angaben der Bank nicht berechnen.'},
+    verkaufskosten:{i:'Mindert den Verkaufserlös.'},
+    miete:{l:'Ersparte Stellplatzmiete je Stück', i:'Miete, die du sonst für einen Stellplatz zahlen würdest. 0, wenn du keinen mieten würdest. Eine Vermietung an Dritte wird hier nicht versteuert.'},
+    preis:{i:'Erhöht den Gesamtkaufpreis und damit Nebenkosten, Gesamtinvestition und Darlehen.'},
+    betrag:{i:'Rechnungsbetrag inklusive Umsatzsteuer. Grundlage für § 35c und § 10f.'},
+    zuschuss:{i:'Mindert die Kosten. Mit Zuschuss gibt es keine Ermäßigung nach § 35a oder § 35c.'},
+    ust:{r:false, i:'Bei Selbstnutzung ohne Wirkung.'},
+    datum:{i:'Jahr der Zahlung und Fertigstellung. Davon hängen Beginn und Jahr der Steuervorteile ab.'},
+    zahlung:{i:'Bestimmt Finanzierungsbedarf und Zeitpunkt der Ausgabe.'}
+  };
+  static GRUPPEN = {'Einnahmen':'Ersparte Miete', 'Kaufpreisaufteilung':'Inventar', 'Verkauf und Prognose':'Verkauf und Vergleich mit Mieten'};
+
+  // Sichtbare Felder je Nutzungsart, bei Selbstnutzung mit angepassten Texten
+  static felder(felder, daten, o) {
+    const selbst = Nutzung.selbst(o);
+    return felder.filter(f => {
+      if (f.nurSelbst && !selbst) return false;
+      // "art" ist beim Stellplatz die Bauart, bei Maßnahmen die steuerliche Einordnung
+      const schluessel = (f.k === 'art' && f.o === OPT_MASSNAHME) ? 'art_massnahme' : f.k;
+      if (selbst && Nutzung.NUR_VERMIETUNG.includes(schluessel)) return false;
+      return !f.zeige || f.zeige(daten);
+    }).map(f => (selbst && Nutzung.TEXTE[f.k]) ? Object.assign({}, f, Nutzung.TEXTE[f.k]) : f);
+  }
+  static gruppeSichtbar(g, o) {
+    if (g.liste) return !(g.liste === 'mietplan' && Nutzung.selbst(o));
+    return Nutzung.felder(g.felder, o, o).length > 0;
+  }
+  static titel(g, o) { return (Nutzung.selbst(o) && Nutzung.GRUPPEN[g.gruppe]) || g.gruppe; }
+
+  // Monatliche Wohnmiete: erzielte Miete bzw. bei Selbstnutzung die ersparte Miete
+  static wohnmiete(o) {
+    if (!Nutzung.selbst(o)) return o.kaltmiete || 0;
+    if (o.eigenMiete != null) return o.eigenMiete;
+    return (o.vergleichsmiete && o.wohnflaeche) ? o.vergleichsmiete * o.wohnflaeche : (o.kaltmiete || 0);
+  }
+  static ausfall(o) { return Nutzung.selbst(o) ? 0 : (o.mietausfall || 0); }   // Mietausfallwagnis in %
+}
+
+/* =====================================================================
+   AUSGEGRAUTE EINGABEN
+   Eine Regel liefert den Grund, warum ein Feld zurzeit nicht ausgefüllt werden muss.
+   berechnet: der Wert kommt von selbst aus anderen Eingaben (wert = Anzeigewert).
+   ===================================================================== */
+class Entbehrlich {
+  static OBJEKT = {
+    nichtUml:        o => Rechner.laufend(o).genau && {text:'Verwaltung, Rücklage und sonstige Kosten sind einzeln ausgefüllt.'},
+    notar:           o => Rechner.notarGenau(o) && {text:'Beide Beträge für Notar und Grundbuch sind ausgefüllt.'},
+    makler:          o => o.maklerEUR != null && {text:'Die Maklerprovision ist als Betrag eingetragen.'},
+    gebaeudeanteil:  o => o.gebaeudewert > 0 && o.bodenwert != null && {text:'Gebäudewert und Bodenwert sind ausgefüllt.'},
+    sanierung:       o => o.massnahmen.length > 0 && {berechnet:true, text:'Summe aus der Maßnahmenliste.'},
+    denkmalKosten:   o => o.massnahmen.length > 0 && {text:'Die Maßnahmen sind einzeln erfasst.'},
+    energiekennwert: o => !!o.energieklasse && {text:'Die Energieklasse ist ausgewählt.'},
+    haltedauer:      o => !!o.verkaufDatum && {text:'Ein Verkaufsmonat ist eingetragen.'},
+    inventarND:      o => o.inventar === 0 && {text:'Es ist kein Inventar im Kaufpreis.'}
+  };
+  static FINANZ = {
+    kaufpreis:    f => f.kaufpreisLink && {berechnet:true, text:'Wird aus dem Objekt übernommen.'},
+    eigenkapital: (f, o) => {
+      if (!Finanzierung.ekAufgeteilt(f)) return false;
+      const nk = Rechner.nebenkosten(o, f.kaufpreis || 0).summe, san = f.ekArt === 'nksan' ? Finanzierung.sanierungBeimKauf(o) : 0;
+      return {berechnet:true, wert:Math.round((nk + san + (f.ekZusatz || 0)) * 100) / 100,
+        text:`Nebenkosten ${Fmt.eur(nk)}${f.ekArt === 'nksan' ? ' + Sanierung ' + Fmt.eur(san) : ''} + ${Fmt.eur(f.ekZusatz || 0)}.`};
+    },
+    steuersatz:   (f, o) => o.zve != null && {text:'Unter „Eingabe“ ist dein Einkommen angegeben.'},
+    sonderMonat:  f => !(f.sonder > 0) && {text:'Es ist keine Sondertilgung eingetragen.'}
+  };
+  // Steuerfelder einer Maßnahme entfallen bei Eigenleistung
+  static EIGENLEISTUNG = ['ust','art','jahre','eigen','lohn','gefoerdert'];
+
+  // bereich: 'o' (Objekt), 'f' (Finanzen) oder 'massnahmen' (Zeile der Maßnahmenliste)
+  static grund(k, bereich, daten, o) {
+    if (bereich === 'massnahmen')
+      return daten.ausfuehrung === 'eigen' && Entbehrlich.EIGENLEISTUNG.includes(k)
+        ? {text:'Eigenleistung: ohne Rechnung, steuerlich nicht ansetzbar.'} : null;
+    const regel = (bereich === 'o' ? Entbehrlich.OBJEKT : bereich === 'f' ? Entbehrlich.FINANZ : {})[k];
+    return (regel && regel(daten, o)) || null;
+  }
+
+  // Zustand aller sichtbaren Eingaben nachführen, ohne das Formular neu aufzubauen
+  static anwenden(o) {
+    document.querySelectorAll('#view-eingabe [data-k][data-s], #view-finanz [data-k][data-s]').forEach(el => {
+      const fld = el.closest('.fld'), zeile = el.closest('[data-liste]'), k = el.dataset.k;
+      if (!fld) return;
+      const bereich = zeile ? zeile.dataset.liste : el.dataset.s;
+      const daten = zeile ? LISTEN[bereich].ziel(o)[Number(el.dataset.i)] : (bereich === 'f' ? o.finanz : o);
+      const g = daten ? Entbehrlich.grund(k, bereich, daten, o) : null;
+      fld.classList.toggle('aus', !!g);
+      el.disabled = !!g;
+      if (g && g.wert != null) el.value = g.wert;
+      if (g && k === 'sanierung') el.value = o.sanierung;
+      let text = fld.querySelector('.grund');
+      if (!g) { if (text) text.remove(); return; }
+      if (!text) { text = document.createElement('small'); text.className = 'grund'; el.after(text); }
+      text.textContent = (g.berechnet ? 'Automatisch: ' : 'Nicht nötig: ') + g.text;
+    });
+  }
+}
+
 class Stellplatz {
   constructor(d = {}) {
     this.art = d.art || 'aussen';
@@ -295,12 +444,12 @@ class Immobilie {
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
   }
   static standardFinanz() {
-    return {kaufpreisLink:true, kaufpreis:0, eigenkapital:0, modus:'tilgung', rate:0, tilgung:2,
+    return {kaufpreisLink:true, kaufpreis:0, eigenkapital:0, ekArt:'gesamt', ekZusatz:0, modus:'tilgung', rate:0, tilgung:2,
             zins1:3.8, bindung:10, zins2:4.5, rateNach:null, sonder:0, sonderMonat:12, tilgungsfrei:0,
             finKosten:0, weitere:[], start:Immobilie.startStandard(), steuersatz:35};
   }
   static standard() {
-    return {id:'', name:'Neues Objekt', ort:'', bundesland:'NW', art:'Eigentumswohnung', baujahr:null, wohnflaeche:0,
+    return {id:'', nutzung:'vermietung', eigenMiete:null, anlagezins:3, bonus2027:'geltend', name:'Neues Objekt', ort:'', bundesland:'NW', art:'Eigentumswohnung', baujahr:null, wohnflaeche:0,
             zimmer:null, grundstueck:null, etage:'', lageMakro:3, lageMikro:3, zustand:3,
             energieklasse:'', heizung:'Gas', energiekennwert:null,
             exposeUrl:'', hausgeld:null, denkmal:false, denkmalKosten:0, rnd:null, gutachtenKosten:1500,
@@ -328,6 +477,8 @@ class Immobilie {
     o.besichtigung = (roh && roh.besichtigung) || {};
     ['massnahmen','mietplan'].forEach(k => { o[k] = Array.isArray(o[k]) ? o[k] : []; });
     o.finanz.weitere = Array.isArray(o.finanz.weitere) ? o.finanz.weitere : [];
+    o.massnahmen = o.massnahmen.map(m => Object.assign({ausfuehrung:'firma', eigen:'', gefoerdert:'nein'}, m));
+    if (o.nutzung !== 'selbst') o.nutzung = 'vermietung';
     // Kennung bereinigen (importierte Dateien sind nicht vertrauenswürdig)
     o.id = String(o.id || '').replace(/[^\w-]/g, '') || neueId();
     return o;
@@ -384,15 +535,15 @@ class Rechner {
     const kp = Rechner.kaufpreisGesamt(o), wf = o.wohnflaeche || 0;
     const nk = Rechner.nebenkosten(o);
     const gesamt = kp + nk.summe + (o.sanierung || 0);
-    const jkmWohnen = (o.kaltmiete || 0) * 12;
+    const wohnmiete = Nutzung.wohnmiete(o), jkmWohnen = wohnmiete * 12;
     const jkmStellplatz = Stellplatz.summe(o.stellplaetze, 'miete') * 12;
     const jkm = jkmWohnen + jkmStellplatz;
-    const mietausfall = jkm * (o.mietausfall || 0) / 100;
+    const mietausfall = jkm * Nutzung.ausfall(o) / 100;
     const bewirtOhneAusfall = Rechner.laufend(o).gezahlt * 12 + (o.instandhaltung || 0) * wf;
     const bewirt = bewirtOhneAusfall + mietausfall;
     const noi = jkm - bewirt;
     // Quadratmeterwerte nur für den Wohnteil (ohne separate Stellplätze)
-    const kpQm = (wf > 0 && o.kaufpreis > 0) ? o.kaufpreis / wf : null, mieteQm = wf > 0 ? (o.kaltmiete || 0) / wf : null;
+    const kpQm = (wf > 0 && o.kaufpreis > 0) ? o.kaufpreis / wf : null, mieteQm = wf > 0 ? wohnmiete / wf : null;
     return {
       kp, wf, nk, gesamt, jkm, jkmWohnen, jkmStellplatz, mietausfall, bewirt, bewirtOhneAusfall, noi,
       bruttoRendite: (kp > 0 && jkm > 0) ? jkm / kp * 100 : null,
@@ -453,19 +604,20 @@ class Einkommensteuer {
     const grenze = SOLI_FREIGRENZE * this.faktor;
     return est <= grenze ? 0 : Math.min(est * 0.055, (est - grenze) * 0.119);
   }
-  // Gesamtbelastung. Soli und Kirchensteuer: Bemessung nach Abzug der Kinderfreibeträge (§ 51a)
-  belastung(zve) {
-    const est = this.tarif(zve);
-    const massstab = this.kinder ? this.tarif(zve - this.kinder * KINDERFREIBETRAG) : est;
+  // Gesamtbelastung. Soli und Kirchensteuer: Bemessung nach Abzug der Kinderfreibeträge (§ 51a).
+  // ermaessigung = Abzug von der Steuer (§ 35a, § 35c), höchstens bis auf 0
+  belastung(zve, ermaessigung = 0) {
+    const tarifSteuer = this.tarif(zve), est = Math.max(0, tarifSteuer - ermaessigung);
+    const massstab = Math.max(0, (this.kinder ? this.tarif(zve - this.kinder * KINDERFREIBETRAG) : tarifSteuer) - ermaessigung);
     const soli = this.soli(massstab), kist = massstab * this.kist;
-    return {est, soli, kist, summe: est + soli + kist};
+    return {est, soli, kist, genutzt: tarifSteuer - est, summe: est + soli + kist};
   }
-  // zvE nach Berücksichtigung der Vermietung; Kirchensteueränderung ist Sonderausgabe
-  mitAenderung(zveOhne, aenderung) {
+  // zvE nach Berücksichtigung der Änderung; Kirchensteueränderung ist Sonderausgabe
+  mitAenderung(zveOhne, aenderung, ermaessigung = 0) {
     const alt = this.belastung(zveOhne);
-    let zve = zveOhne + aenderung, neu = this.belastung(zve);
-    for (let i = 0; i < 8 && this.kist; i++) { zve = zveOhne + aenderung - (neu.kist - alt.kist); neu = this.belastung(zve); }
-    return {zve, mehr: neu.summe - alt.summe};
+    let zve = zveOhne + aenderung, neu = this.belastung(zve, ermaessigung);
+    for (let i = 0; i < 8 && this.kist; i++) { zve = zveOhne + aenderung - (neu.kist - alt.kist); neu = this.belastung(zve, ermaessigung); }
+    return {zve, mehr: neu.summe - alt.summe, genutzt: neu.genutzt};
   }
 }
 
@@ -482,6 +634,14 @@ class Steuer {
     const r = this.tarif.mitAenderung(basis, aenderung);
     return {mehr: r.mehr, verlust: Math.max(0, -r.zve)};   // nicht ausgeglichener Verlust
   }
+  // Selbstnutzung: Vorteil aus Sonderausgaben (abzug) und Steuerermäßigungen eines Jahres
+  vorteil(abzug, ermaessigung, jahrIndex) {
+    if (!abzug && !ermaessigung) return {vorteil:0, verfallen:0};
+    if (!this.genau) return {vorteil: abzug * (this.o.finanz.steuersatz || 0) / 100 + ermaessigung, verfallen:0};
+    const basis = this.o.zve * Math.pow(1 + (this.o.zveSteigerung || 0) / 100, jahrIndex);
+    const r = this.tarif.mitAenderung(basis, -abzug, ermaessigung);
+    return {vorteil: -r.mehr, verfallen: Math.max(0, ermaessigung - r.genutzt)};
+  }
 }
 
 /* =====================================================================
@@ -495,8 +655,10 @@ class Massnahmen {
   static liste(o) {
     const ue = Monat.uebergang(o);
     if (o.massnahmen.length) return o.massnahmen.map(m => ({
-      art: (m.art === 'denkmal' && !o.denkmal) ? 'modern' : m.art, zahlung: m.zahlung, jahre: Math.min(5, Math.max(2, Math.round(m.jahre || 5))),
-      kosten: Massnahmen.betragNetto(m), ust: Number(m.ust || 0), monat: Math.max(ue, Monat.zahl(m.datum) ?? ue)}));
+      // art 'ohne' zählt in keiner Steuerrechnung; Kosten und Zahlung bleiben erhalten
+      art: m.ausfuehrung === 'eigen' ? 'ohne' : (m.art === 'denkmal' && !o.denkmal) ? 'modern' : m.art, zahlung: m.zahlung, jahre: Math.min(5, Math.max(2, Math.round(m.jahre || 5))),
+      kosten: Massnahmen.betragNetto(m), ust: Number(m.ust || 0), monat: Math.max(ue, Monat.zahl(m.datum) ?? ue),
+      titel: m.titel, eigen: m.ausfuehrung === 'eigen' ? 'keine' : (m.eigen || ''), lohn: m.lohn, brutto: m.betrag || 0, gefoerdert: m.gefoerdert === 'ja' || m.zuschuss > 0}));
     const gesamt = o.sanierung || 0, denkmal = o.denkmal ? Math.min(o.denkmalKosten || 0, gesamt) : 0;
     return [['denkmal', denkmal], ['modern', gesamt - denkmal]].filter(([, k]) => k > 0)
       .map(([art, kosten]) => ({art, kosten, zahlung:'kauf', jahre:5, ust:19, monat:ue}));
@@ -670,14 +832,24 @@ class Finanzierung {
   // Kaufpreis aus dem Objekt übernehmen, solange die Verknüpfung aktiv ist
   static sync(o) { if (o.finanz.kaufpreisLink) o.finanz.kaufpreis = Rechner.kaufpreisGesamt(o); }
 
+  // Eigenkapital als Gesamtbetrag oder als "Nebenkosten (+ Sanierung) + Betrag"
+  static ekAufgeteilt(f) { return f.ekArt === 'nk' || f.ekArt === 'nksan'; }
+  static sanierungBeimKauf(o) {
+    return Massnahmen.liste(o).filter(m => m.zahlung !== 'spaeter' && m.zahlung !== 'ruecklage').reduce((a, m) => a + m.kosten, 0);
+  }
+  static eigenkapital(o, nkSumme, sanKauf) {
+    const f = o.finanz;
+    if (!Finanzierung.ekAufgeteilt(f)) return f.eigenkapital || 0;
+    return nkSumme + (f.ekArt === 'nksan' ? sanKauf : 0) + (f.ekZusatz || 0);
+  }
   static berechne(o) {
     const f = o.finanz, kp = f.kaufpreis || 0;
     if (kp <= 0) return null;
     const nk = Rechner.nebenkosten(o, kp);
     // Beim Kauf zu finanzieren: nur Maßnahmen mit Zahlung "beim Kauf"
-    const sanKauf = Massnahmen.liste(o).filter(m => m.zahlung !== 'spaeter' && m.zahlung !== 'ruecklage').reduce((a, m) => a + m.kosten, 0);
+    const sanKauf = Finanzierung.sanierungBeimKauf(o);
     const bedarf = kp + nk.summe + sanKauf;
-    const ek = f.eigenkapital || 0;
+    const ek = Finanzierung.eigenkapital(o, nk.summe, sanKauf);
     const start = Monat.zahl(f.start) ?? Monat.uebergang(o);
     const rate = (betrag, zins, tilgung, modus, fest) => modus === 'rate' ? (fest || 0) : betrag * ((zins || 0) + (tilgung || 0)) / 1200;
     // Weitere Darlehen (z. B. KfW, Bauspar-, Familiendarlehen)
@@ -710,7 +882,8 @@ class Finanzierung {
   // Cashflow und Steuer für das erste volle Kalenderjahr
   static cashflow(o, k, fin) {
     if (!fin || k.jkm <= 0) return null;
-    const ue = Monat.uebergang(o), jahr = Monat.jahr(ue) + (ue % 12 === 0 ? 0 : 1);
+    const ue = Nutzung.selbst(o) ? Math.max(Monat.uebergang(o), Monat.zahl(o.mietbeginn) ?? 0) : Monat.uebergang(o);
+    const jahr = Monat.jahr(ue) + (ue % 12 === 0 ? 0 : 1);
     const z = new Zeitrechnung(o, k, fin, (jahr + 1) * 12, false);
     const r = z.jahre.find(x => x.jahr === jahr);
     const vor = r.cfVor, zahlung = r.zinsen + r.tilgung;
@@ -721,7 +894,7 @@ class Finanzierung {
       quote: r.miete > 0 ? vor / r.miete * 100 : 0,
       ekRendite: fin.einsatz > 0 ? (vor + r.tilgung) / fin.einsatz * 100 : null,
       dscr: zahlung > 0 ? (r.miete - r.kostenGezahlt) / zahlung : null,
-      breakEvenMiete: o.mietausfall < 100 ? (zahlung + r.kostenGezahlt) / (1 - (o.mietausfall || 0) / 100) / 12 : null
+      breakEvenMiete: Nutzung.ausfall(o) < 100 ? (zahlung + r.kostenGezahlt) / (1 - Nutzung.ausfall(o) / 100) / 12 : null
     };
   }
 
@@ -748,7 +921,11 @@ class Zeitrechnung {
     this.afa = new Abschreibung(o, fin.kaufpreis, fin.nk);
     this.steuerRechner = new Steuer(o);
     const letztesJahr = Monat.jahr(ende - 1);
-    const reihe = this.afa.jahresreihe(letztesJahr, ende), erhaltung = this.afa.erhaltung(letztesJahr, mitVerkauf ? ende : Infinity);
+    const selbst = Nutzung.selbst(o);
+    const reihe = selbst ? {} : this.afa.jahresreihe(letztesJahr, ende);
+    const erhaltung = selbst ? {} : this.afa.erhaltung(letztesJahr, mitVerkauf ? ende : Infinity);
+    this.eigen = selbst ? new Eigennutzung(o, this.afa.massnahmen, ende) : null;
+    const gutachten = !selbst && this.afa.mitGutachten;
     const laufend = Rechner.laufend(o), reserve = (o.instandhaltung || 0) * k.wf / 12;
     // Verbilligte Vermietung (§ 21 Abs. 2): unter 50 % nur anteiliger Werbungskostenabzug
     this.wkQuote = (o.entgeltQuote != null && o.entgeltQuote < 50) ? o.entgeltQuote / 100 : 1;
@@ -760,7 +937,7 @@ class Zeitrechnung {
       for (let m = Math.max(this.beginn, jahr * 12); m < Math.min(ende, jahr * 12 + 12); m++) {
         let cf = 0;
         if (m >= this.ue) {
-          const miete = this.miete(m) * (1 - (o.mietausfall || 0) / 100);
+          const miete = this.miete(m) * (1 - Nutzung.ausfall(o) / 100);
           const wachstum = Math.pow(1 + (o.kostensteigerung ?? o.mietsteigerung ?? 0) / 100, Math.floor((m - this.ue) / 12));
           const gezahlt = (laufend.gezahlt + reserve) * wachstum;
           r.miete += miete; r.kostenGezahlt += gezahlt; r.kostenAbzug += laufend.abziehbar * wachstum; cf += miete - gezahlt;
@@ -774,9 +951,9 @@ class Zeitrechnung {
       const a = reihe[jahr] || {linear:0, denkmal:0, inventar:0};
       const erwerbsjahr = jahr === Monat.jahr(this.ue);
       Object.assign(r, {afaLinear:a.linear, afaDenkmal:a.denkmal, afaInventar:a.inventar, erhaltung:erhaltung[jahr] || 0,
-        sofort: erwerbsjahr ? fin.nk.sofort + (this.afa.mitGutachten ? (o.gutachtenKosten || 0) : 0) : 0});
-      if (erwerbsjahr && this.afa.mitGutachten) buche(this.ue, -(o.gutachtenKosten || 0));
-      r.ergebnis = r.miete - this.wkQuote * (r.kostenAbzug + r.zinsen + r.afaLinear + r.afaDenkmal + r.afaInventar + r.erhaltung + r.sofort);
+        sofort: (erwerbsjahr && !selbst) ? fin.nk.sofort + (gutachten ? (o.gutachtenKosten || 0) : 0) : 0});
+      if (erwerbsjahr && gutachten) buche(this.ue, -(o.gutachtenKosten || 0));
+      r.ergebnis = selbst ? 0 : r.miete - this.wkQuote * (r.kostenAbzug + r.zinsen + r.afaLinear + r.afaDenkmal + r.afaInventar + r.erhaltung + r.sofort);
       r.cfVor = r.miete - r.kostenGezahlt - r.zinsen - r.tilgung;      // regelmäßiger Cashflow ohne Sondertilgung
       this.jahre.push(r);
     }
@@ -784,17 +961,27 @@ class Zeitrechnung {
     // Steuer je Jahr (inkl. Verlustvortrag und steuerpflichtigem Veräußerungsgewinn)
     this.jahre.forEach((r, i) => {
       const index = r.jahr - Monat.jahr(this.ue), istVerkauf = this.verkauf && i === this.jahre.length - 1;
+      if (selbst) {                                     // nur Steuervorteile, Erstattung = negative Steuer
+        r.foerder = this.eigen.jahr(r.jahr);
+        const v = this.steuerRechner.vorteil(r.foerder.abzug, r.foerder.handwerker + r.foerder.energie, index);
+        r.steuer = -v.vorteil; r.steuerVerkauf = 0; r.verfallen = v.verfallen;
+        return this.schliesseJahr(r, -v.vorteil, ende, buche);
+      }
       const gewinn = istVerkauf ? this.verkauf.steuerpflichtig : 0;
       const ohne = this.steuerRechner.mehrsteuer(r.ergebnis - verlustvortrag, index);
       const mit = gewinn ? this.steuerRechner.mehrsteuer(r.ergebnis + gewinn - verlustvortrag, index) : ohne;
       r.steuer = ohne.mehr; r.steuerVerkauf = mit.mehr - ohne.mehr;
       verlustvortrag = mit.verlust; if (verlustvortrag > 0) this.verlustOffen = true;
-      const zahlmonat = r.jahr * 12 + 11 + Math.max(0, Math.round(o.steuerMonate ?? 7));
-      buche(zahlmonat, -mit.mehr);
-      r.cf = r.miete - r.kostenGezahlt - r.zinsen - r.tilgung - r.sonder - r.massnahmen - r.steuer;
-      r.rest = fin.plan.restIn(Math.min(ende, r.jahr * 12 + 12) - 1);
+      this.schliesseJahr(r, mit.mehr, ende, buche);
     });
     this.restVerlust = verlustvortrag;
+  }
+  // Steuer zeitversetzt buchen, Jahres-Cashflow und Restschuld festhalten
+  schliesseJahr(r, steuerZahlung, ende, buche) {
+    const zahlmonat = r.jahr * 12 + 11 + Math.max(0, Math.round(this.o.steuerMonate ?? 7));
+    buche(zahlmonat, -steuerZahlung);
+    r.cf = r.miete - r.kostenGezahlt - r.zinsen - r.tilgung - r.sonder - r.massnahmen - r.steuer;
+    r.rest = this.fin.plan.restIn(Math.min(ende, r.jahr * 12 + 12) - 1);
   }
   // Wohn- und Stellplatzmiete eines Monats. Mietplan geht vor; danach pauschale Steigerung.
   miete(m) {
@@ -802,6 +989,8 @@ class Zeitrechnung {
     if (m < ab) return 0;
     const g = 1 + (o.mietsteigerung || 0) / 100;
     const jahreSeit = von => Math.pow(g, Math.floor(Math.max(0, m - von) / 12));
+    if (Nutzung.selbst(o))                             // ersparte Miete ab Einzug, ohne Mietplan
+      return (Nutzung.wohnmiete(o) + Stellplatz.summe(o.stellplaetze, 'miete')) * jahreSeit(this.ue);
     const stufen = o.mietplan.map(s => ({ab:Monat.zahl(s.ab), miete:s.miete || 0})).filter(s => s.ab !== null).sort((a, b) => a.ab - b.ab);
     const stufe = stufen.filter(s => s.ab <= m).pop();
     const letzte = stufen[stufen.length - 1];
@@ -816,16 +1005,125 @@ class Zeitrechnung {
     const wert = o.verkaufspreis != null ? o.verkaufspreis : fin.kaufpreis * Math.pow(1 + (o.wertsteigerung || 0) / 100, (ende - this.ue) / 12);
     const kosten = wert * (o.verkaufskosten || 0) / 100;
     const kauf = Monat.zahl(o.kaufvertrag) ?? this.ue;
-    const pflichtig = ende - kauf <= 120;                      // maßgeblich: Datum der beiden Verträge
+    const selbst = Nutzung.selbst(o);                          // § 23: bei Eigennutzung steuerfrei
+    const pflichtig = !selbst && ende - kauf <= 120;           // maßgeblich: Datum der beiden Verträge
     const vfe = o.vfe || 0;
     const sum = k => this.jahre.reduce((a, r) => a + r[k], 0);
     const hk = this.afa.massnahmen.filter(m => ['modern','erweiterung','denkmal'].includes(m.art) && m.monat < ende).reduce((a, m) => a + m.kosten, 0);
     const buchwert = this.afa.ak + hk - sum('afaLinear') - sum('afaDenkmal');
     const gewinn = wert - kosten - vfe - buchwert;
     const rest = fin.plan.restIn(ende - 1);
-    return {monat:ende, wert, kosten, vfe, rest, buchwert, gewinn, pflichtig,
+    return {monat:ende, wert, kosten, vfe, rest, buchwert, gewinn, pflichtig, selbst,
             steuerpflichtig: pflichtig && gewinn >= 1000 ? gewinn : 0};
   }
+}
+
+/* =====================================================================
+   SELBSTNUTZUNG: Steuervorteile und Vergleich Kaufen oder Mieten
+   Keine AfA und kein Abzug von Zinsen oder Kosten. Möglich bleiben:
+   § 35a (Handwerker), § 35c (energetische Sanierung), § 10f (Denkmal).
+   ===================================================================== */
+class Eigennutzung {
+  // § 35c: Jahr nach Abschluss, Satz, Höchstbetrag im Jahr; je Objekt höchstens 40.000 €
+  static ENERGIE_STUFEN = [[0, .07, 14000], [1, .07, 14000], [2, .06, 12000]];
+  static ENERGIE_MAX = 40000;
+
+  // § 35a: Satz und Höchstbetrag. Die Kürzung ab 2027 ist ein Entwurf und nur auf Wunsch aktiv.
+  static handwerker(o, jahr) {
+    return (o.bonus2027 === 'entwurf' && jahr >= 2027) ? {satz:.15, max:900} : {satz:.20, max:1200};
+  }
+  // Gewählte Förderung; beim Pauschalbetrag gilt der Denkmalanteil als § 10f
+  static wahl(o, m) { return o.massnahmen.length ? (m.eigen || '') : (m.art === 'denkmal' ? '10f' : 'keine'); }
+
+  // Grund, warum eine gewählte Förderung nicht angesetzt wird ('' = wird angesetzt)
+  static ausschluss(o, m, art) {
+    if ((art === '35a' || art === '35c') && m.gefoerdert) return 'öffentlich gefördert (Zuschuss oder zinsverbilligtes Darlehen)';
+    if (art === '35a' && !(m.lohn > 0)) return 'Arbeitskosten fehlen';
+    if (art === '35c') {
+      if (!o.baujahr) return 'Baujahr fehlt';
+      if (Monat.jahr(m.monat) - o.baujahr <= 10) return 'Gebäude bei der Maßnahme nicht älter als zehn Jahre';
+    }
+    return '';
+  }
+
+  /* massnahmen aus Massnahmen.liste(), ende = erster Monat nach dem Besitz.
+     this.jahre[Jahr] = {abzug (§ 10f), handwerker (§ 35a), energie (§ 35c)} */
+  constructor(o, massnahmen, ende) {
+    this.jahre = {}; this.abgelehnt = [];
+    const einzug = Math.max(Monat.uebergang(o), Monat.zahl(o.mietbeginn) ?? 0);
+    const von = Monat.jahr(einzug), bis = Monat.jahr(ende - 1);
+    const jahr = j => this.jahre[j] || (this.jahre[j] = {abzug:0, handwerker:0, energie:0});
+    const lohn = {}, energie = {};
+    massnahmen.filter(m => m.monat < ende).forEach(m => {
+      const art = Eigennutzung.wahl(o, m);
+      if (!['35a','35c','10f'].includes(art)) return;
+      const grund = Eigennutzung.ausschluss(o, m, art);
+      if (grund) { this.abgelehnt.push(`${m.titel || 'Maßnahme'} (§ ${art}): ${grund}`); return; }
+      const start = Monat.jahr(m.monat);
+      if (art === '35a') lohn[start] = (lohn[start] || 0) + Math.min(m.lohn, m.brutto);
+      if (art === '35c') Eigennutzung.ENERGIE_STUFEN.forEach(([n, satz], i) => {
+        const j = start + n;
+        if (j >= von && j <= bis) { energie[j] = energie[j] || [0, 0, 0]; energie[j][i] += m.kosten * satz; }
+      });
+      if (art === '10f') for (let j = start; j < start + 10; j++) if (j >= von && j <= bis) jahr(j).abzug += m.kosten * .09;
+    });
+    Object.keys(lohn).forEach(j => {                       // Höchstbetrag je Jahr für alle Rechnungen zusammen
+      const r = Eigennutzung.handwerker(o, Number(j));
+      if (Number(j) <= bis) jahr(j).handwerker = Math.min(lohn[j] * r.satz, r.max);
+    });
+    let frei = Eigennutzung.ENERGIE_MAX;
+    Object.keys(energie).sort().forEach(j => {
+      const betrag = Math.min(frei, energie[j].reduce((a, v, i) => a + Math.min(v, Eigennutzung.ENERGIE_STUFEN[i][2]), 0));
+      jahr(j).energie = betrag; frei -= betrag;
+    });
+  }
+  jahr(j) { return this.jahre[j] || {abzug:0, handwerker:0, energie:0}; }
+
+  // Welche Angaben fehlen für die genaue Berechnung?
+  static pruefe(o, fin, add) {
+    if (o.eigenMiete == null) add('Einnahmen', 'Ersparte Kaltmiete einer vergleichbaren Wohnung',
+      (o.vergleichsmiete && o.wohnflaeche) ? 'Mietspiegel × Wohnfläche' : 'eingetragene Nettokaltmiete');
+    const liste = Massnahmen.liste(o);
+    const mitRechnung = o.massnahmen.filter(m => m.ausfuehrung !== 'eigen');
+    if (mitRechnung.some(m => !m.eigen)) add('Sanierungsmaßnahmen', 'Steuervorteil je Maßnahme (auch „keiner“ auswählen)', 'kein Steuervorteil');
+    if (mitRechnung.some(m => m.eigen === '35a' && !(m.lohn > 0))) add('Sanierungsmaßnahmen', 'Arbeitskosten für § 35a', 'kein Steuervorteil für diese Maßnahme');
+    if (liste.some(m => Eigennutzung.wahl(o, m) !== 'keine' && Eigennutzung.wahl(o, m) !== '')) {
+      if (o.zve == null) add('Steuer: persönliche Angaben', 'Zu versteuerndes Einkommen', `Abzug nach § 10f mit ${Fmt.pct(o.finanz.steuersatz, 0)}, Ermäßigungen ohne Begrenzung durch die Steuer`);
+      else if (o.kirchensteuer == null || o.kirchensteuer === '') add('Steuer: persönliche Angaben', 'Kirchensteuer (auch „keine“ auswählen)', 'ohne Kirchensteuer');
+    }
+  }
+
+  // Vermögensvorteil Kaufen gegenüber Mieten am Verkaufstag: alle Zahlungsunterschiede mit der Alternativrendite verzinst
+  static vorteil(p, zins) {
+    return p.fluss.reduce((a, f) => a + f.wert * Math.pow(1 + (zins || 0) / 100, p.dauer - f.t), 0);   // t, dauer: Jahre ab Beginn
+  }
+  // Wie ändert sich der Vergleich bei anderer Wertentwicklung?
+  static szenarien(o, k, fin) {
+    return [-2, -1, 0, 1, 2].map(d => {
+      const wertsteigerung = (o.wertsteigerung || 0) + d;
+      const p = Prognose.berechne(Object.assign({}, o, {wertsteigerung, verkaufspreis:null}), k, fin);
+      return {d, wertsteigerung, wert:p.wert, vorteil:Eigennutzung.vorteil(p, o.anlagezins), irr:p.irr};
+    });
+  }
+
+  // Score-Teile, die bei Selbstnutzung anstelle der Renditen stehen
+  static scorePreis(k) { return {n:'Preis zur ersparten Miete', w:30, v:Math.max(0, Math.min(1, (35 - k.faktor) / 17))}; }
+  static scoreKosten(cf) {                       // Zinsen + Kosten (ohne Tilgung) im Verhältnis zur Miete
+    const v = cf.r.miete > 0 ? (cf.r.zinsen + cf.r.kostenGezahlt) / cf.r.miete : 2;
+    return {n:'Zins + Kosten zur Miete', w:25, v:Math.max(0, Math.min(1, (1.6 - v) / .8))};
+  }
+
+  static ANNAHMEN = [
+    'Zukünftige Entwicklung von Miete, Kosten, Immobilienwert, Anschlusszins und Alternativrendite sind Annahmen.',
+    'Du nutzt das Objekt vom Einzug bis zum Verkauf ausschließlich selbst. Dann ist der Verkaufsgewinn steuerfrei (§ 23 EStG). Teilvermietung, Arbeitszimmer und Nutzungswechsel rechnet die App nicht.',
+    'Verglichen werden Kaltmiete und deine nicht umlagefähigen Kosten. Betriebskosten fallen beim Mieten und Kaufen an und sind weggelassen.',
+    'Steuer: Tarif 2026 für alle Jahre. Die Ermäßigungen sind durch deine Einkommensteuer begrenzt; nicht genutzte Beträge verfallen. Andere Handwerkerrechnungen, die den Höchstbetrag schon verbrauchen, kennt die App nicht.',
+    '§ 35c setzt eine Bescheinigung des Fachunternehmens, die technischen Mindestanforderungen, Rechnung und Überweisung voraus. Kosten eines Energieberaters (50 %) rechnet die App nicht gesondert. § 35a verlangt ebenfalls Rechnung und Überweisung. Bei mehreren Maßnahmen nach § 35c aus verschiedenen Jahren wendet die App die Jahreshöchstbeträge je Förderstufe an; das ist nicht abschließend geprüft.',
+    '§ 10f gilt nur für bescheinigte Maßnahmen und grundsätzlich für ein Objekt je Person (Ehegatten: zwei). Im Verkaufsjahr setzt die App den vollen Jahresbetrag an. Bitte steuerlich prüfen lassen.',
+    'Für Alternativanlage und Kaufen oder Mieten gilt derselbe Zinssatz für angelegte und nachzuschießende Beträge. Umzugskosten und Förderprogramme für den Kauf sind nicht enthalten.',
+    'Darlehen: monatliche Verzinsung mit Zins/12. Maßgeblich ist der Tilgungsplan der Bank.',
+    'Der Score ist eine Faustformel. Er ist nicht mit dem Score bei Vermietung vergleichbar.'
+  ];
 }
 
 /* =====================================================================
@@ -850,7 +1148,7 @@ class Prognose {
     z.fluss.set(z.ue, (z.fluss.get(z.ue) || 0) - fin.einsatz);
     const fluss = [...z.fluss].map(([m, wert]) => ({t:(m - z.beginn) / 12, wert}));
     const gewinn = fluss.reduce((a, f) => a + f.wert, 0);
-    return {jahre:(ende - z.ue) / 12, ende, reihe:z.jahre, verkauf:v, wert:v.wert, kosten:v.kosten, vfe:v.vfe, rest:v.rest,
+    return {jahre:(ende - z.ue) / 12, dauer:(ende - z.beginn) / 12, abgelehnt:z.eigen ? z.eigen.abgelehnt : [], ende, reihe:z.jahre, verkauf:v, wert:v.wert, kosten:v.kosten, vfe:v.vfe, rest:v.rest,
             steuerVerkauf, erloes, summeCf: gewinn + fin.einsatz - erloes, einsatz:fin.einsatz, gewinn, fluss,
             verlustOffen:z.verlustOffen, restVerlust:z.restVerlust,
             irr: fin.einsatz > 0 ? Prognose.irr(fluss) : null};
@@ -881,19 +1179,21 @@ class Prognose {
 class Genauigkeit {
   static pruefe(o, k, fin, prognose) {
     const fehlt = [], add = (gruppe, angabe, ersatz) => fehlt.push({gruppe, angabe, ersatz});
-    if (o.zve == null) add('Steuer: persönliche Angaben', 'Zu versteuerndes Einkommen ohne dieses Objekt', `pauschaler Grenzsteuersatz ${Fmt.pct(o.finanz.steuersatz, 0)} statt Steuertarif`);
+    const selbst = Nutzung.selbst(o);
+    if (selbst) Eigennutzung.pruefe(o, fin, add);
+    else if (o.zve == null) add('Steuer: persönliche Angaben', 'Zu versteuerndes Einkommen ohne dieses Objekt', `pauschaler Grenzsteuersatz ${Fmt.pct(o.finanz.steuersatz, 0)} statt Steuertarif`);
     else if (o.kirchensteuer == null || o.kirchensteuer === '') add('Steuer: persönliche Angaben', 'Kirchensteuer (auch „keine“ auswählen)', 'ohne Kirchensteuer');
     if (!o.uebergang) add('Kauftermine', 'Übergang von Nutzen und Lasten', 'Beginn der Rückzahlung als Übergang');
-    if (!o.kaufvertrag) add('Kauftermine', 'Datum des Kaufvertrags', 'Übergang als Beginn der 10-Jahres-Frist');
+    if (!selbst && !o.kaufvertrag) add('Kauftermine', 'Datum des Kaufvertrags', 'Übergang als Beginn der 10-Jahres-Frist');
     if (!Rechner.notarGenau(o)) add('Kaufnebenkosten', 'Notar/Grundbuch für Kauf und für Grundschuld als Beträge', 'Prozentsatz, vollständig als Anschaffungsnebenkosten');
-    if (!o.baujahr) add('Objekt und Lage', 'Baujahr (bestimmt den gesetzlichen AfA-Satz)', `eingestellter AfA-Satz ${Fmt.pct(o.afa, 1)}`);
+    if (!selbst && !o.baujahr) add('Objekt und Lage', 'Baujahr (bestimmt den gesetzlichen AfA-Satz)', `eingestellter AfA-Satz ${Fmt.pct(o.afa, 1)}`);
     if (o.massnahmen.some(m => !m.datum)) add('Sanierungsmaßnahmen', 'Zahlungsmonat je Maßnahme', 'Übergangsmonat');
     if (o.inventar == null) add('Kaufpreisaufteilung', 'Mitverkauftes Inventar (0, wenn keines)', 'kein Inventar');
-    if (o.art === 'Eigentumswohnung' && o.ruecklageAnteil == null) add('Kaufpreisaufteilung', 'Übernommene Erhaltungsrücklage (0, wenn keine)', 'keine Rücklage im Kaufpreis');
-    if (!(o.gebaeudewert > 0 && o.bodenwert != null)) add('Kaufpreisaufteilung', 'Gebäudewert und Bodenwert', `pauschaler Gebäudeanteil ${Fmt.pct(o.gebaeudeanteil, 0)}`);
-    if (!Rechner.laufend(o).genau) add('Laufende Kosten (nicht umlagefähig)', 'Verwaltung, Rücklagenzuführung und sonstige Kosten getrennt', 'Sammelwert, vollständig steuerlich abgezogen');
+    if (!selbst && (o.art === 'Eigentumswohnung' && o.ruecklageAnteil == null)) add('Kaufpreisaufteilung', 'Übernommene Erhaltungsrücklage (0, wenn keine)', 'keine Rücklage im Kaufpreis');
+    if (!selbst && (!(o.gebaeudewert > 0 && o.bodenwert != null))) add('Kaufpreisaufteilung', 'Gebäudewert und Bodenwert', `pauschaler Gebäudeanteil ${Fmt.pct(o.gebaeudeanteil, 0)}`);
+    if (!selbst && (!Rechner.laufend(o).genau)) add('Laufende Kosten (nicht umlagefähig)', 'Verwaltung, Rücklagenzuführung und sonstige Kosten getrennt', 'Sammelwert, vollständig steuerlich abgezogen');
     if (!o.massnahmen.length && o.sanierung > 0) add('Sanierungsmaßnahmen', 'Einzelne Maßnahmen mit Betrag, Datum und steuerlicher Einordnung', 'Pauschalbetrag beim Kauf, als Herstellungskosten (Denkmalanteil nach § 7i)');
-    if (o.vergleichsmiete && k.wf > 0 && k.mieteQm / o.vergleichsmiete < 0.66 && o.entgeltQuote == null)
+    if (!selbst && o.vergleichsmiete && k.wf > 0 && k.mieteQm / o.vergleichsmiete < 0.66 && o.entgeltQuote == null)
       add('Einnahmen', 'Verhältnis Ihrer Warmmiete zur ortsüblichen Warmmiete', 'voller Werbungskostenabzug');
     if (prognose && o.vfe == null && fin && fin.darlehen > 0 && prognose.rest > 0.5) {
       const h = fin.teile[0], n = prognose.ende - h.start;
@@ -901,6 +1201,7 @@ class Genauigkeit {
     }
     return fehlt;
   }
+  static annahmen(o) { return Nutzung.selbst(o) ? Eigennutzung.ANNAHMEN : Genauigkeit.ANNAHMEN; }
   // Punkte, die sich mit keiner Eingabe exakt berechnen lassen
   static ANNAHMEN = [
     'Zukünftige Miet-, Kosten- und Wertentwicklung sowie Anschlusszins sind Annahmen. Vertraglich feste Mietstufen kannst du im Mietplan erfassen.',
@@ -933,10 +1234,12 @@ class Bewertung {
   static score(o, k, cf) {
     if (!(k.kp > 0 && k.jkm > 0)) return null;
     const lin = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+    const selbst = Nutzung.selbst(o);
     const teile = [
-      {n:'Bruttomietrendite', w:20, v:lin(k.bruttoRendite, 2, 6)},
-      {n:'Nettomietrendite',  w:20, v:lin(k.nettoRendite, 1.5, 4)},
-      {n:'Kaufpreisfaktor',   w:10, v:lin(k.faktor, 30, 15)},
+      ...(selbst ? [Eigennutzung.scorePreis(k)] : [
+        {n:'Bruttomietrendite', w:20, v:lin(k.bruttoRendite, 2, 6)},
+        {n:'Nettomietrendite',  w:20, v:lin(k.nettoRendite, 1.5, 4)},
+        {n:'Kaufpreisfaktor',   w:10, v:lin(k.faktor, 30, 15)}]),
       {n:'Lage',              w:15, v:((o.lageMakro + o.lageMikro) / 2 - 1) / 4},
       {n:'Zustand',           w:10, v:(o.zustand - 1) / 4},
     ];
@@ -945,7 +1248,7 @@ class Bewertung {
     if (klasse) teile.push({n:'Energie (' + klasse + ')', w:10, v:ENERGIE_WERT[klasse] ?? .5});
     else if (o.denkmal) ausgelassen.push('Energie (Baudenkmal ohne Kennwert)');
     else teile.push({n:'Energie (unbekannt)', w:10, v:.3});
-    if (cf) teile.push({n:'Cashflow', w:15, v:lin(cf.quote, -30, 10)});
+    if (cf) teile.push(selbst ? Eigennutzung.scoreKosten(cf) : {n:'Cashflow', w:15, v:lin(cf.quote, -30, 10)});
     const wSum = teile.reduce((a, t) => a + t.w, 0);
     const wert = Math.round(teile.reduce((a, t) => a + t.w * t.v, 0) / wSum * 100);
     const urteil = wert >= 70 ? 'Attraktiv' : wert >= 55 ? 'Solide' : wert >= 40 ? 'Genau prüfen' : 'Kritisch';
@@ -954,7 +1257,7 @@ class Bewertung {
 
   static hinweise(o, k, fin, cf, prognose) {
     const h = [], add = (typ, text) => h.push({typ, text});
-    const klasse = Rechner.energieklasse(o);
+    const klasse = Rechner.energieklasse(o), selbst = Nutzung.selbst(o), vermietet = !selbst;
     const abgeleitet = (!o.energieklasse && klasse) ? ' (aus dem Endenergiekennwert abgeleitet)' : '';
     if (['F','G','H'].includes(klasse))
       add('warn', `Energieklasse ${klasse}${abgeleitet}: hoher Energiebedarf, Wertabschläge und Sanierungsbedarf möglich – Kosten einplanen.`);
@@ -966,21 +1269,25 @@ class Bewertung {
       if (!klasse) add('info', 'Baudenkmal ohne Energiekennwert: Die Energie fließt nicht in den Score ein, die übrigen Kriterien werden entsprechend höher gewichtet. Der Score enthält damit kein Energierisiko – Heizkosten und Zustand der Gebäudehülle selbst prüfen.');
       add('warn', 'Energieausweis: Die bisherige Ausnahme für Baudenkmäler beim Verkauf und bei der Vermietung entfällt nach dem Gebäudemodernisierungsgesetz ab 01.01.2027. Für Vermietung oder Wiederverkauf Kosten für den Ausweis einplanen.');
       add('info', 'Denkmalschutz: Änderungen (Fenster, Fassade, Dach, Dämmung, teils Innenausbau) sind in der Regel genehmigungspflichtig. Sanierung teurer und langsamer einplanen; Förderung und mögliche Grundsteuer-Ermäßigung prüfen.');
-      add('info', 'Abschreibung optimieren: erhöhte AfA für Sanierungskosten (§ 7i EStG) und ggf. Restnutzungsdauergutachten prüfen – siehe Abschnitt „Abschreibung“.');
-      if (o.sanierung > 0 && !(o.denkmalKosten > 0))
+      if (vermietet) add('info', 'Abschreibung optimieren: erhöhte AfA für Sanierungskosten (§ 7i EStG) und ggf. Restnutzungsdauergutachten prüfen – siehe Abschnitt „Abschreibung“.');
+      if (vermietet && o.sanierung > 0 && !(o.denkmalKosten > 0))
         add('info', 'Sanierung eingetragen, aber keine bescheinigungsfähigen Denkmalkosten: Die erhöhte AfA wird nicht angesetzt.');
       if (o.denkmalKosten > (o.sanierung || 0))
         add('warn', 'Die Denkmalkosten übersteigen die Sanierungssumme. Gerechnet wird höchstens mit der Sanierungssumme.');
     }
     // 15-%-Grenze für anschaffungsnahe Herstellungskosten (§ 6 Abs. 1 Nr. 1a EStG)
     const ab = new Abschreibung(o, fin ? fin.kaufpreis : k.kp, fin ? fin.nk : k.nk);
-    if (ab.pruefung.ueber)
+    if (selbst) {
+      add('info', 'Selbstnutzung: Ist die Wohnung vermietet, tritt der Käufer in den Mietvertrag ein (§ 566 BGB). Nach Umwandlung in Wohnungseigentum kann Eigenbedarf zudem jahrelang gesperrt sein (§ 577a BGB). Vor dem Kauf klären.');
+      if (Monat.zahl(o.mietbeginn) > Monat.uebergang(o)) add('info', 'Zwischen Übergang und Einzug rechnet die App mit Leerstand. Wird in dieser Zeit vermietet, kann ein Verkauf innerhalb von 10 Jahren steuerpflichtig werden.');
+    }
+    else if (ab.pruefung.ueber)
       add('warn', `15-%-Grenze überschritten: ${Fmt.eur(ab.pruefung.summe)} netto in 3 Jahren, Grenze ${Fmt.eur(ab.pruefung.grenze)}. Betroffener Erhaltungsaufwand wird als Herstellungskosten nur über die AfA abgeschrieben.`);
     else if (ab.pruefung.summe > 0)
       add('ok', `15-%-Grenze eingehalten: ${Fmt.eur(ab.pruefung.summe)} von ${Fmt.eur(ab.pruefung.grenze)} netto (3 Jahre).`);
-    if (o.vergleichsmiete && k.wf > 0 && k.mieteQm > 0 && k.mieteQm / o.vergleichsmiete < 0.66)
+    if (vermietet && o.vergleichsmiete && k.wf > 0 && k.mieteQm > 0 && k.mieteQm / o.vergleichsmiete < 0.66)
       add('warn', 'Verbilligte Vermietung möglich (§ 21 Abs. 2 EStG): Maßgeblich ist die Warmmiete. Unter 50 % der ortsüblichen Miete wird der Werbungskostenabzug gekürzt, von 50 bis unter 66 % ist eine Überschussprognose nötig (diese rechnet die App nicht).');
-    if (Stellplatz.summe(o.stellplaetze, 'miete') > 0)
+    if (vermietet && Stellplatz.summe(o.stellplaetze, 'miete') > 0)
       add('info', 'Stellplätze, die unabhängig von der Wohnung vermietet werden, können umsatzsteuerpflichtig sein (außer Kleinunternehmer). Die App rechnet ohne Umsatzsteuer.');
     if (prognose) {
       const v = prognose.verkauf, kauf = Monat.zahl(o.kaufvertrag);
@@ -1003,7 +1310,9 @@ class Bewertung {
       if (k.vsMarkt > 10) add('warn', `Kaufpreis/m² liegt ${Fmt.num(k.vsMarkt, 0)} % über dem Marktpreis – Verhandlungsspielraum prüfen.`);
       else if (k.vsMarkt < -5) add('ok', `Kaufpreis/m² liegt ${Fmt.num(-k.vsMarkt, 0)} % unter dem Marktpreis.`);
     }
-    if (k.vsMiete != null) {
+    if (k.vsMiete != null && selbst) {
+      if (Math.abs(k.vsMiete) > 10) add('warn', `Die angesetzte ersparte Miete weicht ${Fmt.num(k.vsMiete, 0)} % von der Vergleichsmiete ab – Annahme prüfen.`);
+    } else if (k.vsMiete != null) {
       if (k.vsMiete > 10) add('warn', `Die Miete liegt ${Fmt.num(k.vsMiete, 0)} % über der Vergleichsmiete – Mietpreisbremse/Mietspiegel prüfen, Miete ist ggf. nicht haltbar.`);
       else if (k.vsMiete < -10) add('info', `Die Miete liegt ${Fmt.num(-k.vsMiete, 0)} % unter der Vergleichsmiete – mögliches Mietsteigerungspotenzial (Kappungsgrenzen beachten).`);
     }
@@ -1017,16 +1326,20 @@ class Bewertung {
         else if (fin.tilgungStart < 2) add('warn', `Anfangstilgung nur ${Fmt.num(fin.tilgungStart)} %: sehr lange Laufzeit und hohe Zinskosten. Üblich sind mindestens 2 %.`);
         if (fin.plan.restNachBindung > fin.darlehen * 0.5)
           add('info', `Nach Ende der Zinsbindung sind noch ${Fmt.num(fin.plan.restNachBindung / fin.darlehen * 100, 0)} % des Darlehens offen – Zinsänderungsrisiko (siehe Szenarien unter Finanzierung).`);
-        if (k.nettoRendite != null && k.nettoRendite < fin.plan.p.zins1)
+        if (vermietet && k.nettoRendite != null && k.nettoRendite < fin.plan.p.zins1)
           add('warn', `Nettomietrendite (${Fmt.pct(k.nettoRendite)}) liegt unter dem Darlehenszins (${Fmt.pct(fin.plan.p.zins1)}): Fremdkapital wirkt als negativer Hebel.`);
       }
     }
-    if (cf) {
+    if (cf && selbst) {
+      if (cf.nach < 0) add('info', `Wohnen im Eigentum kostet ${cf.jahr} ca. ${Fmt.eur(-cf.nachMonat)} pro Monat mehr als Mieten (inkl. Tilgung ${Fmt.eur(cf.tilgJ1 / 12)}). Reserve einplanen.`);
+      else add('ok', `Wohnen im Eigentum kostet ${cf.jahr} ca. ${Fmt.eur(cf.nachMonat)} pro Monat weniger als Mieten (inkl. Tilgung).`);
+    } else if (cf) {
       if (cf.vor < 0) add('warn', `Negativer Cashflow: ca. ${Fmt.eur(-cf.proMonat)} pro Monat Zuzahlung vor Steuern. Reserve einplanen.`);
       else add('ok', `Positiver Cashflow vor Steuern: ca. ${Fmt.eur(cf.proMonat)} pro Monat.`);
       if (cf.dscr != null && cf.dscr < 1) add('warn', 'Schuldendienstdeckung unter 1: Die Nettomiete deckt Zins und Tilgung nicht.');
     }
-    add('info', 'Spekulationsfrist: Gewinne aus dem Verkauf innerhalb von 10 Jahren sind in der Regel steuerpflichtig (bei Vermietung).');
+    add('info', selbst ? 'Verkauf: Bei durchgehender Eigennutzung (oder im Verkaufsjahr und den beiden Jahren davor) ist der Gewinn steuerfrei.'
+      : 'Spekulationsfrist: Gewinne aus dem Verkauf innerhalb von 10 Jahren sind in der Regel steuerpflichtig (bei Vermietung).');
     return h;
   }
 }
@@ -1181,7 +1494,7 @@ const FELDER_OBJEKT = [
     {k:'zustand', l:'Zustand', t:'select', num:true, o:OPT_ZUSTAND, r:true, i:'Geht in den Score ein (Gewicht 10). Sanierungskosten werden nicht automatisch angesetzt, trage sie unter „Kaufpreis“ ein.'}]},
   {gruppe:'Denkmalschutz', felder:[
     {k:'denkmal', l:'Objekt steht unter Denkmalschutz', t:'checkbox', voll:true, r:true, i:'Schaltet die Denkmalkosten frei, zeigt Hinweise zu Abschreibung, Energieausweis und Genehmigungen und ergänzt Fragen in der Besichtigung. Fehlen Energieklasse und Kennwert, wird die Energie nicht in den Score einbezogen.'},
-    {k:'denkmalKosten', l:'Davon bescheinigungsfähige Denkmal-Sanierung (pauschal)', u:'€', t:'number', r:true, zeige:o => o.denkmal && !o.massnahmen.length, h:'genauer: unter „Sanierungsmaßnahmen“ einzeln erfassen', i:'Nur ohne Maßnahmenliste. Erhöhte AfA nach § 7i EStG (Jahre 1–8: 9 %, Jahre 9–12: 7 %), vereinfacht ab dem Übergangsjahr. Wirkt auf Steuer, Cashflow nach Steuern, Prognose und IRR.'}]},
+    {k:'denkmalKosten', l:'Davon bescheinigungsfähige Denkmal-Sanierung (pauschal)', u:'€', t:'number', r:true, zeige:o => o.denkmal, h:'genauer: unter „Sanierungsmaßnahmen“ einzeln erfassen', i:'Nur ohne Maßnahmenliste. Erhöhte AfA nach § 7i EStG (Jahre 1–8: 9 %, Jahre 9–12: 7 %), vereinfacht ab dem Übergangsjahr. Wirkt auf Steuer, Cashflow nach Steuern, Prognose und IRR.'}]},
   {gruppe:'Energie', felder:[
     {k:'energieklasse', l:'Energieeffizienzklasse', t:'select', o:OPT_ENERGIE, r:true, i:'Geht in den Score ein (Gewicht 10) und löst Hinweise aus. Keine Wirkung auf Rendite oder Cashflow.'},
     {k:'heizung', l:'Heizungsart', t:'select', o:OPT_HEIZUNG, i:'Nur informativ (PDF). Keine Berechnung.'},
@@ -1214,6 +1527,7 @@ const FELDER_OBJEKT = [
     {k:'kaltmiete', l:'Nettokaltmiete Wohnraum', u:'€ / Monat', t:'number', r:true, h:'ohne Stellplätze', i:'Mit den Stellplatzmieten Basis für Brutto- und Nettorendite, Kaufpreisfaktor, Cashflow, Break-even, Prognose und Score. Allein (ohne Stellplätze) Basis für Miete/m² und Mietspiegelvergleich.'},
     {k:'mietausfall', l:'Mietausfallwagnis', u:'% der Miete', t:'number', r:true, h:'üblich 2–3 %', i:'Abzug von der gesamten Miete inkl. Stellplätzen (Erwartungswert, auch steuerlich als geringere Einnahme). Wirkt auf Nettoertrag, Cashflow, Break-even, Prognose und Score.'},
     {k:'entgeltQuote', l:'Warmmiete in % der ortsüblichen Warmmiete', u:'%', t:'number', opt:true, r:true, h:'nur bei günstiger Vermietung nötig (z. B. an Angehörige)', i:'Unter 50 % werden die Werbungskosten nur anteilig abgezogen (§ 21 Abs. 2 EStG). Sonst keine Wirkung.'},
+    {k:'eigenMiete', nurSelbst:true, l:'Ersparte Kaltmiete (vergleichbare Wohnung)', u:'€ / Monat', t:'number', opt:true, r:true, h:'ohne Stellplätze und Nebenkosten', i:'Die Miete, die du ohne Kauf zahlen würdest. Basis für Kaufpreisfaktor, Wohnkostenvergleich, Kaufen oder Mieten und Score.'},
     {k:'vergleichsmiete', l:'Vergleichsmiete laut Mietspiegel', u:'€/m² Monat', t:'number', opt:true, r:true, i:'Nur für den Vergleich mit deiner Miete/m² und die zugehörigen Hinweise. Keine Wirkung auf Rendite, Cashflow oder Score.'}]},
   {gruppe:'Laufende Kosten (nicht umlagefähig)', felder:[
     {k:'hausgeld', l:'Hausgeld gesamt laut Inserat', u:'€ / Monat', t:'number', opt:true, i:'Nur informativ. Das Hausgeld enthält umlagefähige Kosten. Die nicht umlagefähigen Teile laut Wirtschaftsplan unten getrennt eintragen.'},
@@ -1229,9 +1543,11 @@ const FELDER_OBJEKT = [
     {k:'kinder', l:'Kinderfreibeträge (Zähler)', t:'number', r:true, h:'z. B. 1 je Kind bei Zusammenveranlagung, sonst oft 0,5', i:'Nur für die Bemessung von Soli und Kirchensteuer.'},
     {k:'progression', l:'Lohnersatzleistungen', u:'€ / Jahr', t:'number', r:true, h:'z. B. Elterngeld; sonst 0', i:'Progressionsvorbehalt (§ 32b EStG): erhöht den Steuersatz. Gilt in der Rechnung für alle Jahre.'},
     {k:'zveSteigerung', l:'Einkommensentwicklung p. a.', u:'%', t:'number', r:true, i:'Schreibt das Einkommen ab dem Erwerbsjahr fort.'},
+    {k:'bonus2027', nurSelbst:true, l:'Handwerkerbonus ab 2027', t:'select', r:true, o:[['geltend','Geltendes Recht: 20 %, max. 1.200 €','Stand des Gesetzes.'],['entwurf','Entwurf: 15 %, max. 900 €','Geplante Kürzung, in den geprüften Quellen noch nicht beschlossen. Maßgeblich wäre das Zahlungsjahr.']], i:'Betrifft nur Maßnahmen mit § 35a, die ab 2027 bezahlt werden.'},
     {k:'steuerMonate', l:'Steuerzahlung / Erstattung: Monate nach Jahresende', u:'Monate', t:'number', step:1, r:true, i:'Zeitpunkt in der IRR-Rechnung. Bei angepassten Vorauszahlungen oder Lohnsteuerfreibetrag 0 eintragen.'}]},
   {gruppe:'Mietplan (vertraglich feste Mietstufen)', liste:'mietplan', felder:[]},
   {gruppe:'Verkauf und Prognose', felder:[
+    {k:'anlagezins', nurSelbst:true, l:'Alternativanlage: Rendite nach Steuern', u:'% p. a.', t:'number', r:true, h:'Annahme für den Vergleich mit Mieten', i:'So würde sich dein Geld entwickeln, wenn du mietest und es anlegst. Bestimmt den Vorteil Kaufen.'},
     {k:'marktpreis', l:'Marktpreis in der Lage', u:'€/m²', t:'number', opt:true, r:true, i:'Nur für den Preisvergleich (Abweichung des Kaufpreises/m²) und die Hinweise. Keine Wirkung auf den Score.'},
     {k:'wertsteigerung', l:'Wertsteigerung p. a.', u:'%', t:'number', r:true, h:'vorsichtig ansetzen', i:'Bestimmt den Immobilienwert und das Nettovermögen im Restschulddiagramm sowie Verkaufswert, Gewinn und IRR in der Prognose.'},
     {k:'mietsteigerung', l:'Mietsteigerung p. a.', u:'%', t:'number', r:true, h:'ohne Mietplan, bzw. nach dessen letzter Stufe', i:'Jährlich ab Übergang, in Cashflow-Jahr, Prognose und IRR.'},
@@ -1259,6 +1575,12 @@ const FELDER_FINANZ = [
   {gruppe:'Finanzierungsbedarf', felder:[
     {k:'kaufpreisLink', l:'Kaufpreis aus Objekt übernehmen', t:'checkbox', voll:true, r:true, i:'Übernimmt den Kaufpreis inkl. separat bepreister Stellplätze. Ohne Haken rechnet die Finanzierung (auch Cashflow und Prognose) mit dem Wert darunter.'},
     {k:'kaufpreis', l:'Kaufpreis (gesamt)', u:'€', t:'number', r:true, ro:f => f.kaufpreisLink, i:'Basis für Finanzierungsbedarf, Darlehen, Beleihungsauslauf, AfA, Prognose und Diagramme.'},
+    {k:'ekArt', l:'Eigenkapital eingeben als', t:'select', r:true, o:[
+      ['gesamt','Ein Gesamtbetrag','Du gibst das gesamte Eigenkapital selbst an.'],
+      ['nk','Kaufnebenkosten + Betrag','Alle Kaufnebenkosten (auch Grundschuld und Finanzierungskosten) plus dein Zusatzbetrag.'],
+      ['nksan','Kaufnebenkosten + Sanierung + Betrag','Zusätzlich die beim Kauf zu zahlende Sanierung.']],
+      i:'Bei den aufgeteilten Varianten passt sich das Eigenkapital automatisch an, wenn sich Kaufpreis, Nebenkosten oder Sanierung ändern.'},
+    {k:'ekZusatz', l:'Eigenkapital zusätzlich zu den Kosten', u:'€', t:'number', r:true, zeige:f => Finanzierung.ekAufgeteilt(f), h:'z. B. 65.000', i:'Dieser Betrag mindert zusammen mit den gewählten Kosten das Darlehen.'},
     {k:'eigenkapital', l:'Eigenkapital (inkl. Nebenkosten)', u:'€', t:'number', r:true, h:'Darlehen = Kaufpreis + Nebenkosten + Sanierung − Eigenkapital', i:'Bestimmt Darlehen, Rate, Zinsen, Restschuld, Cashflow, Eigenkapitalrendite, IRR, Score (über den Cashflow) und beide Diagramme.'}]},
   {gruppe:'Zinsen und Tilgung', felder:[
     {k:'modus', l:'Vorgabe', t:'select', o:OPT_MODUS, r:true, i:'Legt fest, ob Rate oder Tilgungssatz vorgegeben wird.'},
@@ -1290,13 +1612,24 @@ const OPT_MASSNAHME = [
 const LISTEN = {
   stellplaetze:{ziel:o => o.stellplaetze, neu:() => new Stellplatz(), knopf:'+ Stellplatz / Carport', leer:'Noch kein Stellplatz erfasst.', felder:FELDER_STELLPLATZ},
   massnahmen:{ziel:o => o.massnahmen, knopf:'+ Maßnahme', leer:'Keine Einzelmaßnahmen. Ein Pauschalbetrag unter „Kaufpreis“ wird nur vereinfacht gerechnet. Mit der ersten Maßnahme wird die Summe aus der Liste berechnet: trage dann alle Maßnahmen ein.',
-    neu:o => ({titel:'', betrag:o.massnahmen.length ? 0 : (o.sanierung || 0), zuschuss:0, ust:'19', datum:o.uebergang || '', art:'erhaltung', jahre:5, zahlung:'kauf'}),
+    neu:o => ({titel:'', betrag:o.massnahmen.length ? 0 : (o.sanierung || 0), zuschuss:0, ust:'19', datum:o.uebergang || '', art:'erhaltung', jahre:5, zahlung:'kauf', ausfuehrung:'firma', eigen:'', gefoerdert:'nein'}),
     felder:[
       {k:'titel', l:'Bezeichnung', t:'text', i:'Nur informativ.'},
       {k:'betrag', l:'Kosten brutto', u:'€', t:'number', r:true, i:'Rechnungsbetrag inklusive Umsatzsteuer.'},
       {k:'zuschuss', l:'Zuschuss', u:'€', t:'number', r:true, i:'Nicht rückzahlbare Förderung. Mindert Finanzierungsbedarf und steuerlich ansetzbare Kosten.'},
+      {k:'ausfuehrung', l:'Ausführung', t:'select', r:true, o:[
+        ['firma','Fachfirma (mit Rechnung)','Steuerlich nach den folgenden Angaben.'],
+        ['eigen','Eigenleistung','Ohne Rechnungen: Die Kosten zählen zu Investition und Finanzierung, aber nicht zur Steuer.']],
+        i:'Trage bei Eigenleistung nur die Ausgaben ein, die du tatsächlich zahlst, vor allem Material. Eigene Arbeitszeit ist kein Kostenbetrag. Bei Eigenleistung rechnet die App ohne AfA, Erhaltungsaufwand, § 35a, § 35c und § 10f und lässt die Maßnahme in der 15-%-Prüfung weg.'},
       {k:'ust', l:'Enthaltene Umsatzsteuer', t:'select', r:true, o:[['19','19 %','Regelsatz.'],['7','7 %','Ermäßigter Satz.'],['0','keine','Z. B. Kleinunternehmer.']], i:'Für die 15-%-Grenze wird ohne Umsatzsteuer gerechnet.'},
       {k:'datum', l:'Abschluss und Zahlung (Monat)', t:'month', r:true, h:'leer = Übergang', i:'Bestimmt Steuerjahr, 3-Jahres-Frist und AfA-Beginn. Fertigstellung und Zahlung im selben Jahr angenommen; sonst in Teilmaßnahmen trennen. Frühere Monate zählen ab Übergang.'},
+      {k:'eigen', nurSelbst:true, l:'Steuervorteil bei Selbstnutzung', t:'select', r:true, o:[
+        ['','Bitte auswählen','Noch nicht entschieden.'],['keine','Keiner','Kein Steuervorteil.'],
+        ['35a','Handwerkerleistung (§ 35a)','20 % der Arbeitskosten von der Steuer, max. 1.200 € im Jahr. Nicht bei Neubau oder öffentlicher Förderung.'],
+        ['35c','Energetische Sanierung (§ 35c)','Z. B. Dämmung, Fenster, Heizung durch Fachbetrieb: 20 % über 3 Jahre, max. 40.000 €. Gebäude älter als 10 Jahre.'],
+        ['10f','Denkmal / Sanierungsgebiet (§ 10f)','Bescheinigte Maßnahme: 10 Jahre je 9 % als Sonderausgabe.']], i:'Je Maßnahme ist nur eine Förderung möglich. Aufteilbare Rechnungen als getrennte Maßnahmen erfassen.'},
+      {k:'lohn', nurSelbst:true, l:'Enthaltene Arbeitskosten brutto', u:'€', t:'number', opt:true, r:true, zeige:m => m.eigen === '35a', h:'inkl. Fahrt- und Maschinenkosten, ohne Material', i:'Grundlage für § 35a.'},
+      {k:'gefoerdert', nurSelbst:true, l:'Öffentlich gefördert', t:'select', r:true, zeige:m => m.eigen === '35a' || m.eigen === '35c', o:[['nein','Nein','Weder Zuschuss noch zinsverbilligtes Darlehen.'],['ja','Ja (z. B. KfW, BAFA)','Dann keine Ermäßigung nach § 35a oder § 35c.']], i:'Förderung schließt die Ermäßigung aus.'},
       {k:'art', l:'Steuerliche Einordnung', t:'select', r:true, o:OPT_MASSNAHME, i:'Bestimmt, wann und wie die Kosten die Steuer mindern. Im Zweifel mit Steuerberater klären.'},
       {k:'jahre', l:'Verteilung auf Jahre', t:'number', step:1, r:true, zeige:m => m.art === 'verteilt', h:'2–5', i:'Gleichmäßige Verteilung ab dem Zahlungsjahr.'},
       {k:'zahlung', l:'Zahlung', t:'select', r:true, o:[['kauf','Beim Kauf mitfinanziert','Teil des Finanzierungsbedarfs (Darlehen und Eigenkapital).'],['spaeter','Später aus eigenen Mitteln','Ausgabe im angegebenen Monat in Cashflow-Jahr und Prognose.'],['ruecklage','Aus Rücklage / ohne eigene Zahlung','Nur Steuerwirkung, z. B. Entnahme aus der WEG-Rücklage.']], i:'Bestimmt Darlehen und Cashflow.'}]},
@@ -1366,6 +1699,9 @@ const BESICHTIGUNG = [
     ['mietstreit', 'Gab es Mietminderungen oder Streit mit Mietern?', 'Gründe und Ausgang.'],
     ['grund', 'Warum wird verkauft und seit wann wird angeboten?', 'Hinweis auf Verhandlungsspielraum.'],
     ['inventar', 'Was gehört zum Kaufumfang?', 'Küche, Möbel, Stellplatz. Inventar im Vertrag getrennt ausweisen.']]},
+  {thema:'Übernahme zur Selbstnutzung', nur:o => Nutzung.selbst(o), fragen:[
+    ['eFrei', 'Ist die Wohnung beim Übergang frei?', 'Räumung und Übergabetermin im Kaufvertrag regeln.'],
+    ['eMiete', 'Falls vermietet: Ist Eigenbedarf möglich und ab wann?', 'Mietvertrag, Kündigungsfristen, Sperrfrist nach Umwandlung (§ 577a BGB).']]},
   {thema:'Denkmalschutz', nur:o => o.denkmal, fragen:[
     ['dUmfang', 'Was genau steht unter Schutz?', 'Einzeldenkmal oder Ensemble; Fassade, Fenster, Innenausbau. Auszug aus der Denkmalliste.'],
     ['dAuflagen', 'Gibt es Auflagen, offene Verfahren oder ungenehmigte Änderungen?', 'Schriftverkehr mit der Denkmalbehörde.'],
@@ -1379,7 +1715,13 @@ const BESICHTIGUNG = [
 const STATUS_OPT = [['', 'offen'], ['ok', 'unauffällig'], ['kritisch', 'kritisch']];
 
 class Besichtigung {
-  static themen(o) { return BESICHTIGUNG.filter(g => !g.nur || g.nur(o)); }
+  static themen(o) {
+    const themen = BESICHTIGUNG.filter(g => !g.nur || g.nur(o));
+    if (!Nutzung.selbst(o)) return themen;
+    // Fragen zum Mietverhältnis entfallen bei Selbstnutzung
+    return themen.map(g => g.thema !== 'Vermietung und Verkauf' ? g
+      : {thema:'Verkauf und Kaufumfang', fragen:g.fragen.filter(([id]) => id !== 'mieter' && id !== 'mietstreit')});
+  }
   static fragen(o) { return Besichtigung.themen(o).flatMap(g => g.fragen); }
   static antwort(o, id) { return (o.besichtigung && o.besichtigung[id]) || {s:'', n:''}; }
   static anzahl(o, status) { return Besichtigung.fragen(o).filter(([id]) => Besichtigung.antwort(o, id).s === status).length; }
@@ -1521,7 +1863,9 @@ class Rechenwege {
   }
   static verkauf(p) {
     const v = p.verkauf;
-    return [['Verkaufswert', Fmt.eur(v.wert)], ['− Verkaufskosten', Fmt.eur(v.kosten)], ['− Vorfälligkeitsentschädigung', Fmt.eur(v.vfe)], ['− Restschuld', Fmt.eur(v.rest)],
+    const zahlung = [['Verkaufswert', Fmt.eur(v.wert)], ['− Verkaufskosten', Fmt.eur(v.kosten)], ['− Vorfälligkeitsentschädigung', Fmt.eur(v.vfe)], ['− Restschuld', Fmt.eur(v.rest)]];
+    if (v.selbst) return [...zahlung, Rechenwege.zeile(['Nettoerlös (Selbstnutzung: Gewinn steuerfrei)', Fmt.eur(p.erloes)], true)];
+    return [...zahlung,
       ['− Steuer auf Veräußerungsgewinn', Fmt.eur(p.steuerVerkauf)], Rechenwege.zeile(['Nettoerlös', Fmt.eur(p.erloes)], true),
       ['Nachrichtlich: Restbuchwert (Anschaffung + Herstellung − AfA Gebäude)', Fmt.eur(v.buchwert)], ['Veräußerungsgewinn', Fmt.eur(v.gewinn)],
       [v.pflichtig ? 'Innerhalb der 10-Jahres-Frist: steuerpflichtig (ab 1.000 € Gewinn)' : 'Nach der 10-Jahres-Frist: steuerfrei', Fmt.eur(v.steuerpflichtig)]];
@@ -1530,6 +1874,102 @@ class Rechenwege {
   static jahre(p) {
     return p.reihe.map(r => [r.jahr, ...[r.miete, r.kostenAbzug, r.zinsen, r.afaLinear + r.afaDenkmal + r.afaInventar, r.erhaltung + r.sofort,
       r.ergebnis, r.steuer, r.tilgung + r.sonder, r.cf].map(v => Fmt.eur(v))]);
+  }
+}
+
+/* =====================================================================
+   ANSICHT SELBSTNUTZUNG: Analyse-Seite und PDF-Abschnitte
+   ===================================================================== */
+class EigennutzungAnsicht {
+  constructor(app, o, a) { this.app = app; this.o = o; this.a = a; }
+  kpi(...x) { return this.app.kpi(...x); }
+
+  // Rechnungen als Zeilen, damit Bildschirm und PDF dieselben Werte zeigen
+  wohnkosten() {
+    const cf = this.a.cf; if (!cf) return [];
+    const r = cf.r, m = v => Fmt.eur(v / 12);
+    return [['Zinsen', m(r.zinsen)], ['Laufende Kosten und Reserve', m(r.kostenGezahlt)],
+      Rechenwege.zeile(['Kosten ohne Vermögensaufbau', m(r.zinsen + r.kostenGezahlt)], true),
+      ['Tilgung (Vermögensaufbau)', m(r.tilgung)], Rechenwege.zeile(['Monatliche Belastung', m(r.zinsen + r.kostenGezahlt + r.tilgung)], true),
+      ['Ersparte Miete', m(r.miete)], ['Steuervorteil', m(-r.steuer)],
+      Rechenwege.zeile(['Gegenüber Mieten (minus = du zahlst mehr)', m(cf.nach)], true)];
+  }
+  static get JAHRE_KOPF() { return ['Jahr', 'Ersparte Miete', 'Kosten', 'Zinsen', 'Tilgung inkl. Sonder', 'Maßnahmen später', 'Steuer­vorteil', 'Gegenüber Mieten']; }
+  jahre() {
+    return this.a.prognose.reihe.map(r => [r.jahr, ...[r.miete, r.kostenGezahlt, r.zinsen, r.tilgung + r.sonder, r.massnahmen, -r.steuer, r.cf].map(v => Fmt.eur(v))]);
+  }
+  // Steuervorteile je Jahr; leer, wenn keine anfallen
+  steuerZeilen() {
+    const p = this.a.prognose; if (!p) return [];
+    return p.reihe.filter(r => r.foerder.abzug || r.foerder.handwerker || r.foerder.energie)
+      .map(r => [r.jahr, Fmt.eur(r.foerder.handwerker), Fmt.eur(r.foerder.energie), Fmt.eur(r.foerder.abzug), Fmt.eur(-r.steuer), Fmt.eur(r.verfallen)]);
+  }
+  static get STEUER_KOPF() { return ['Jahr', '§ 35a Ermäßigung', '§ 35c Ermäßigung', '§ 10f Abzug', 'Steuer­vorteil', 'ungenutzte Ermäßigung']; }
+  vergleich() {
+    return Eigennutzung.szenarien(this.o, this.a.k, this.a.fin)
+      .map(s => [`${Fmt.pct(s.wertsteigerung, 1)}${s.d === 0 ? ' (Annahme)' : ''}`, Fmt.eur(s.wert), Fmt.eur(s.vorteil), Fmt.pct(s.irr)]);
+  }
+  static get VERGLEICH_KOPF() { return ['Wertentwicklung p. a.', 'Verkaufswert', 'Vorteil Kaufen', 'Rendite ggü. Mieten']; }
+
+  steuerKarte() {
+    const zeilen = this.steuerZeilen(), p = this.a.prognose;
+    const abgelehnt = p ? p.abgelehnt : [];
+    return `<div class="card"><h2>Steuervorteile bei Selbstnutzung</h2>
+      <div class="note">AfA, Zinsen, Kaufnebenkosten, laufende Kosten und Erhaltungsaufwand sind nicht absetzbar.</div>
+      ${zeilen.length ? `<div class="scroll">${this.app.tabelle(zeilen, EigennutzungAnsicht.STEUER_KOPF)}</div>`
+        : '<p class="sub">Keine Steuervorteile angesetzt. Wähle sie je Maßnahme unter „Sanierungsmaßnahmen“ aus.</p>'}
+      ${abgelehnt.map(t => `<div class="note warn">Nicht angesetzt: ${esc(t)}</div>`).join('')}
+      <small class="fine">§ 35a: 20 % der Arbeitskosten, höchstens 1.200 € im Jahr. § 35c: 7 %, 7 % und 6 % der Kosten, höchstens 40.000 € je Objekt. § 10f: zehn Jahre je 9 % als Sonderausgabe. Je Maßnahme ist nur eine dieser Förderungen möglich.</small></div>`;
+  }
+  prognose() {
+    const p = this.a.prognose, o = this.o;
+    if (!p) return '<div class="card sub">Für den Vergleich werden Kaufpreis und ersparte Miete benötigt.</div>';
+    const vorteil = Eigennutzung.vorteil(p, o.anlagezins);
+    return `<div class="kpis">${this.kpi('Vorteil Kaufen beim Verkauf', Fmt.eur(vorteil), vorteil >= 0 ? 'good' : 'bad', `gegenüber Mieten, Alternativanlage ${Fmt.pct(o.anlagezins, 1)}`)
+        + this.kpi('Eigenkapitalrendite ggü. Mieten', Fmt.pct(p.irr), p.irr == null ? '' : (p.irr >= o.anlagezins ? 'good' : 'warn'), p.irr == null ? 'nicht berechenbar' : `${Fmt.num(p.jahre, 1)} Jahre, p. a.`)
+        + this.kpi('Nettoerlös beim Verkauf', Fmt.eur(p.erloes), '', 'nach Restschuld und Kosten')}</div>
+      <div class="card"><h2>Kaufen oder Mieten</h2><div class="scroll">${this.app.tabelle(this.vergleich(), EigennutzungAnsicht.VERGLEICH_KOPF)}</div>
+        <small class="fine">Vorteil Kaufen: So viel mehr (oder weniger) Vermögen hast du am Verkaufstag, als wenn du mietest und Eigenkapital sowie Kostenunterschiede zur Alternativrendite anlegst. Die Rendite ist wenig aussagekräftig, wenn sich Zuzahlungen und Rückflüsse abwechseln oder später viel nachgezahlt wird. Dann zählt der Vorteil Kaufen.${o.verkaufspreis != null ? ' Die Tabelle rechnet mit der Wertentwicklung statt mit deinem festen Verkaufspreis.' : ''}</small></div>
+      <div class="card"><h2>Verkauf ${Monat.text(p.ende)}</h2>${this.app.tabelle(Rechenwege.verkauf(p))}
+        <details><summary class="sub">Rechnung je Kalenderjahr anzeigen</summary><div class="scroll">${this.app.tabelle(this.jahre(), EigennutzungAnsicht.JAHRE_KOPF)}</div></details></div>`;
+  }
+  // Komplette Analyse-Seite; gemeinsame Teile werden von der App übergeben
+  seite(t) {
+    const {k, cf, fin} = this.a, abschnitt = x => `<h3 class="abschnitt">${x}</h3>`;
+    const kennzahlen = this.kpi('Kaufpreisfaktor', Fmt.num(k.faktor), ampel(k.faktor, 20, 27, false), 'Kaufpreis / ersparte Jahresmiete')
+      + this.kpi('Gesamtinvestition', Fmt.eur(k.gesamt), '', 'inkl. Nebenkosten und Sanierung')
+      + this.kpi('Kaufpreis pro m²', Fmt.eur(k.kpQm), '', k.vsMarkt != null ? Fmt.num(k.vsMarkt, 0) + ' % zum Markt' : '')
+      + this.kpi('Ersparte Miete pro m²', Fmt.eur(k.mieteQm, 2), '', k.vsMiete != null ? Fmt.num(k.vsMiete, 0) + ' % zur Vergleichsmiete' : '');
+    const wohnen = (cf && fin.darlehen >= 0)
+      ? `<div class="card"><h2>Je Monat im Jahr ${cf.jahr}</h2>${this.app.tabelle(this.wohnkosten())}<small class="fine">Durchschnitt des Kalenderjahres, ohne Sondertilgung.</small></div>`
+      : '<div class="card sub">Für die Wohnkosten werden Kaufpreis, ersparte Miete und die Finanzierung benötigt.</div>';
+    return t.kopf + t.genau + t.pdf + t.score
+      + abschnitt('Kaufpreis') + `<div class="kpis">${kennzahlen}</div>`
+      + abschnitt('Wohnkosten im Vergleich zur Miete') + wohnen
+      + abschnitt('Kaufen oder Mieten') + this.prognose()
+      + abschnitt('Kosten und Steuer') + t.kosten + this.steuerKarte()
+      + abschnitt('Prüfen') + t.hinweise + t.check
+      + '<small class="fine">Modellrechnung ohne Gewähr, keine Anlage-, Steuer- oder Rechtsberatung.</small>';
+  }
+  // PDF: Ergebnisse und Rechenwege
+  bericht(pdf) {
+    const {k, cf, score:sc, prognose:p, hinweise, fehlt} = this.a, o = this.o;
+    const erg = [['Gesamtkaufpreis', Fmt.eur(k.kp)], ['Kaufnebenkosten', Fmt.eur(k.nk.summe)], ['Sanierung', Fmt.eur(o.sanierung)], ['Gesamtinvestition', Fmt.eur(k.gesamt)],
+      ['Ersparte Jahreskaltmiete', Fmt.eur(k.jkm)], ['Kaufpreisfaktor', Fmt.num(k.faktor)], ['Kaufpreis / m² (ohne separate Stellplätze)', Fmt.eur(k.kpQm)]];
+    if (p) erg.push([`Verkaufswert ${Monat.text(p.ende)}`, Fmt.eur(p.wert)], ['Nettoerlös aus Verkauf', Fmt.eur(p.erloes)],
+      [`Vorteil Kaufen (Alternativanlage ${Fmt.pct(o.anlagezins, 1)})`, Fmt.eur(Eigennutzung.vorteil(p, o.anlagezins))], ['Eigenkapitalrendite ggü. Mieten p. a.', Fmt.pct(p.irr)]);
+    const bewertung = sc ? `<p><b style="font-size:14pt">Score ${sc.wert} / 100 – ${sc.urteil}</b><br><span class="meta">${sc.teile.map(t => `${t.n}: ${Math.round(t.v * 100)} % (Gew. ${t.w})`).join(' · ')}</span></p>` : '';
+    let h = `<h2>Ergebnisse bei Selbstnutzung ${fehlt.length ? '(teilweise vereinfacht)' : ''}</h2>${bewertung}${pdf.tabelle(erg)}<h2>Hinweise</h2><ul>${hinweise.map(x => `<li>${x.text}</li>`).join('')}</ul>`;
+    h += pdf.genauigkeit();
+    if (cf) h += `<h2>Wohnkosten je Monat ${cf.jahr}</h2>${pdf.tabelle(this.wohnkosten())}`;
+    if (p) {
+      const steuer = this.steuerZeilen();
+      h += `<h2>Kaufen oder Mieten</h2>${pdf.tabelle(this.vergleich(), EigennutzungAnsicht.VERGLEICH_KOPF)}`
+        + (steuer.length ? `<h2>Steuervorteile</h2>${pdf.tabelle(steuer, EigennutzungAnsicht.STEUER_KOPF)}` : '')
+        + (p.abgelehnt.length ? `<p class="meta">Nicht angesetzt: ${p.abgelehnt.map(esc).join('; ')}</p>` : '')
+        + `<h2>Verkauf ${Monat.text(p.ende)}</h2>${pdf.tabelle(Rechenwege.verkauf(p))}<h2>Rechnung je Kalenderjahr</h2><div class="breit">${pdf.tabelle(this.jahre(), EigennutzungAnsicht.JAHRE_KOPF)}</div>`;
+    }
+    return h;
   }
 }
 
@@ -1557,8 +1997,12 @@ class PdfBericht {
   }
   felderTabellen(defs, daten) {
     return defs.filter(g => !g.liste && g.gruppe !== 'Notizen').map(g => {
-      const felder = g.felder.filter(f => (!f.zeige || f.zeige(daten)) && f.k !== 'name');
-      return felder.length ? `<div class="block"><h4>${g.gruppe}</h4>${this.tabelle(felder.map(f => [f.l, this.wert(f, daten)]))}</div>` : '';
+      const felder = Nutzung.felder(g.felder, daten, this.o).filter(f => f.k !== 'name');
+      return felder.length ? `<div class="block"><h4>${Nutzung.titel(g, this.o)}</h4>${this.tabelle(felder.map(f => {
+        const aus = Entbehrlich.grund(f.k, defs === FELDER_FINANZ ? 'f' : 'o', daten, this.o);
+        const wert = this.wert(f, aus && aus.wert != null ? Object.assign({}, daten, {[f.k]:aus.wert}) : daten);
+        return [f.l, wert + (aus && !aus.berechnet && wert !== '–' ? ' (nicht verwendet)' : '')];
+      }))}</div>` : '';
     }).join('');
   }
   listen(namen) {
@@ -1566,20 +2010,24 @@ class PdfBericht {
       const L = LISTEN[n], zeilen = L.ziel(this.o);
       if (!zeilen.length) return '';
       const titel = {stellplaetze:'Stellplätze und Carports', massnahmen:'Sanierungsmaßnahmen', mietplan:'Mietplan', weitere:'Weitere Darlehen'}[n];
-      return `<h4>${titel}</h4>` + zeilen.map(z => `<div class="block meta">• ${L.felder.filter(f => !f.zeige || f.zeige(z)).map(f => `${f.l}: <b>${this.wert(f, z)}</b>`).join(' · ')}</div>`).join('');
+      return `<h4>${titel}</h4>` + zeilen.map(z => `<div class="block meta">• ${Nutzung.felder(L.felder, z, this.o).filter(f => !Entbehrlich.grund(f.k, n, z, this.o)).map(f => `${f.l}: <b>${this.wert(f, z)}</b>`).join(' · ')}</div>`).join('');
     }).join('');
   }
   eingaben() {
     const o = this.o;
-    return `<h2>Eingaben</h2><div class="zwei">${this.felderTabellen(FELDER_OBJEKT, o)}</div>${this.listen(['stellplaetze','massnahmen','mietplan'])}`
+    return `<h2>Eingaben</h2><div class="zwei">${this.felderTabellen(FELDER_OBJEKT, o)}</div>${this.listen(Nutzung.selbst(o) ? ['stellplaetze','massnahmen'] : ['stellplaetze','massnahmen','mietplan'])}`
       + (o.notizen ? `<h4>Notizen</h4><p>${esc(o.notizen).replace(/\n/g, '<br>')}</p>` : '');
   }
   // Genauigkeitsstatus, Rechenwege Steuer und Verkauf
-  rechenwege() {
-    const {cf, prognose:p, fehlt} = this.a, o = this.o;
-    let h = '<h2>Genauigkeit</h2>' + (fehlt.length ? `<p><b>Teilweise vereinfacht gerechnet.</b> Es fehlen:</p><ul>${fehlt.map(f => `<li>${f.angabe} (ersatzweise: ${f.ersatz})</li>`).join('')}</ul>`
+  genauigkeit() {
+    const {fehlt} = this.a;
+    return '<h2>Genauigkeit</h2>' + (fehlt.length ? `<p><b>Teilweise vereinfacht gerechnet.</b> Es fehlen:</p><ul>${fehlt.map(f => `<li>${f.angabe} (ersatzweise: ${f.ersatz})</li>`).join('')}</ul>`
       : '<p><b>Alle für die genaue Berechnung abgefragten Angaben sind vorhanden.</b></p>')
-      + `<ul class="meta">${Genauigkeit.ANNAHMEN.map(t => `<li>${t}</li>`).join('')}</ul>`;
+      + `<ul class="meta">${Genauigkeit.annahmen(this.o).map(t => `<li>${t}</li>`).join('')}</ul>`;
+  }
+  rechenwege() {
+    const {cf, prognose:p} = this.a, o = this.o;
+    let h = this.genauigkeit();
     if (cf) { const t = Rechenwege.steuer(o, this.a); h += `<h2>Steuerberechnung ${cf.jahr}</h2>${this.tabelle(t.ergebnis)}<h4>Steuerwirkung</h4>${this.tabelle(t.steuer, t.kopf)}<p class="meta">${t.text}</p>`; }
     if (p) h += `<h2>Verkauf ${Monat.text(p.ende)}</h2>${this.tabelle(Rechenwege.verkauf(p))}<h2>Rechnung je Kalenderjahr</h2><div class="breit">${this.tabelle(Rechenwege.jahre(p), Rechenwege.JAHRE_KOPF)}</div>`;
     return h;
@@ -1642,8 +2090,8 @@ class PdfBericht {
   }
   html() {
     const o = this.o, url = Inserat.link(o.exposeUrl), hat = b => this.bereiche.includes(b);
-    return `<h1>${esc(o.name)}</h1><p class="meta">${esc(o.ort || '')}${o.denkmal ? ' · Baudenkmal' : ''} · Stand ${new Date().toLocaleDateString('de-DE')}${url ? '<br>Inserat: ' + esc(url) : ''}</p>`
-      + (hat('ergebnisse') ? this.ergebnisse() + this.rechenwege() : '') + (hat('eingaben') ? this.eingaben() : '')
+    return `<h1>${esc(o.name)}</h1><p class="meta">${esc(o.ort || '')}${o.denkmal ? ' · Baudenkmal' : ''} · ${Nutzung.selbst(o) ? 'Selbstnutzung' : 'Vermietung'} · Stand ${new Date().toLocaleDateString('de-DE')}${url ? '<br>Inserat: ' + esc(url) : ''}</p>`
+      + (hat('ergebnisse') ? (Nutzung.selbst(o) ? new EigennutzungAnsicht(null, o, this.a).bericht(this) : this.ergebnisse() + this.rechenwege()) : '') + (hat('eingaben') ? this.eingaben() : '')
       + (hat('finanz') ? this.finanzierung() : '') + (hat('plan') ? this.tilgungsplan() : '')
       + (hat('besichtigung') ? this.besichtigung() : '')
       + '<p class="meta" style="margin-top:14px">Modellrechnung ohne Gewähr, keine Anlage-, Steuer- oder Rechtsberatung.</p>';
@@ -1717,7 +2165,8 @@ class App {
   }
   aktion(a, id) {
     const o = this.s.objekte.find(x => x.id === id) || this.aktiv();
-    if (a === 'neu') {
+    if (a === 'nutzung') { this.aktiv().nutzung = id; this.speichern(); this.neuZeichnen();
+    } else if (a === 'neu') {
       const n = Immobilie.neu(); this.s.objekte.push(n); this.s.aktivId = n.id; this.speichern(); this.setTab('eingabe');
     } else if (a === 'edit') { this.s.aktivId = id; this.speichern(); this.setTab('eingabe');
     } else if (a === 'dup' && o) {
@@ -1729,7 +2178,9 @@ class App {
       this.s.aktivId = this.s.objekte[0] ? this.s.objekte[0].id : null; this.speichern(); this.setTab('objekte');
     } else if (a === 'ek-vorschlag' && o) {
       const nk = Rechner.nebenkosten(o, o.finanz.kaufpreis).summe;
-      o.finanz.eigenkapital = Math.round(nk + 0.2 * o.finanz.kaufpreis); this.speichern(); this.renderFinanz();
+      o.finanz.eigenkapital = Math.round(nk + 0.2 * o.finanz.kaufpreis);
+      if (Finanzierung.ekAufgeteilt(o.finanz)) o.finanz.ekZusatz = Math.round(0.2 * o.finanz.kaufpreis);
+      this.speichern(); this.renderFinanz();
     } else if (a === 'liste-neu') {
       const akt = this.aktiv(); LISTEN[id].ziel(akt).push(LISTEN[id].neu(akt)); this.speichern(); this.neuZeichnen();
     } else if (a === 'liste-weg') {
@@ -1786,7 +2237,7 @@ class App {
     const liste = el.closest('[data-liste]');
     if (liste) {                                                      // Eintrag einer Liste
       LISTEN[liste.dataset.liste].ziel(o)[Number(el.dataset.i)][k] = v;
-      if ((k === 'art' || k === 'modus') && e.type === 'change') { this.speichern(); return this.neuZeichnen(); }
+      if ((k === 'art' || k === 'modus' || k === 'eigen' || k === 'ausfuehrung') && e.type === 'change') { this.speichern(); return this.neuZeichnen(); }
     } else ziel[k] = v;
     Massnahmen.sync(o);
     this.zeigeErklaerung(el);
@@ -1795,13 +2246,14 @@ class App {
       const feld = $('#view-eingabe [data-k="grest"]'); if (feld) feld.value = o.grest;
     }
     this.speichern();
+    Entbehrlich.anwenden(o);
     if (this.tab === 'eingabe') {
       if (k === 'denkmal') return this.neuZeichnen();
       if (o.massnahmen.length) { const sf = $('#view-eingabe [data-k="sanierung"]'); if (sf) sf.value = o.sanierung; }
       this.aktualisiereKurz(); if (k === 'name') this.renderHeader();
     }
     else if (this.tab === 'finanz') {
-      if (!liste && (k === 'kaufpreisLink' || k === 'modus')) this.neuZeichnen(); else this.renderFinanzErgebnis();
+      if (!liste && (k === 'kaufpreisLink' || k === 'modus' || k === 'ekArt')) this.neuZeichnen(); else this.renderFinanzErgebnis();
     }
   }
 
@@ -1840,17 +2292,17 @@ class App {
   }
   formular(defs, daten, scope) {
     const o = this.aktiv();
-    return defs.map((g, n) => {
-      const felder = g.felder.filter(f => !f.zeige || f.zeige(daten));
+    return defs.map((g, n) => {                        // n bleibt stabil, auch wenn Gruppen ausgeblendet sind
+      if (scope === 'o' && !Nutzung.gruppeSichtbar(g, o)) return '';
       const inhalt = g.liste ? this.listenFormular(g.liste, o)
-        : `<div class="fields">${felder.map(f => this.feld(f, daten[f.k], scope, daten)).join('')}</div>`;
-      return `<details class="card" id="gr-${scope}-${n}" open><summary>${g.gruppe}</summary>${inhalt}</details>`;
+        : `<div class="fields">${Nutzung.felder(g.felder, daten, o).map(f => this.feld(f, daten[f.k], scope, daten)).join('')}</div>`;
+      return `<details class="card" id="gr-${scope}-${n}" open><summary>${Nutzung.titel(g, o)}</summary>${inhalt}</details>`;
     }).join('');
   }
   listenFormular(name, o) {
     const L = LISTEN[name];
     const zeilen = L.ziel(o).map((p, i) => `<div class="zeile" data-liste="${name}">
-      <div class="fields">${L.felder.filter(f => !f.zeige || f.zeige(p)).map(f => this.feld(f, p[f.k], 'l-' + name, p, i)).join('')}</div>
+      <div class="fields">${Nutzung.felder(L.felder, p, o).map(f => this.feld(f, p[f.k], 'l-' + name, p, i)).join('')}</div>
       <button class="btn danger" data-action="liste-weg" data-id="${name}:${i}" style="margin-top:10px">Entfernen</button></div>`).join('');
     return `${zeilen || `<p class="sub">${L.leer}</p>`}<button class="btn" data-action="liste-neu" data-id="${name}">${L.knopf}</button>`;
   }
@@ -1862,7 +2314,7 @@ class App {
       ${a.fehlt.map(f => `<div class="note warn"><b>${f.angabe}</b><br><span class="sub">Ersatzweise: ${f.ersatz}</span><br><button class="btn" data-action="gehe" data-id="${f.gruppe}">Angabe ergänzen</button></div>`).join('')}</details>` + this.annahmen();
   }
   annahmen() {
-    return `<details class="card"><summary>Annahmen und Grenzen der Berechnung</summary><ul>${Genauigkeit.ANNAHMEN.map(t => `<li>${t}</li>`).join('')}</ul></details>`;
+    return `<details class="card"><summary>Annahmen und Grenzen der Berechnung</summary><ul>${Genauigkeit.annahmen(this.aktiv()).map(t => `<li>${t}</li>`).join('')}</ul></details>`;
   }
   gehe(gruppe) {
     this.setTab('eingabe');
@@ -1870,7 +2322,11 @@ class App {
     if (ziel) { ziel.open = true; ziel.scrollIntoView(); }
   }
   kpi(l, v, cls = '', s = '') { return `<div class="kpi ${cls}"><div class="l">${l}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`; }
-  kopf(o) { return `<div class="sub" style="margin:0 2px 8px">${esc(o.name)}${o.ort ? ' · ' + esc(o.ort) : ''}</div>`; }
+  kopf(o) { return `<div class="sub" style="margin:0 2px 8px">${esc(o.name)}${o.ort ? ' · ' + esc(o.ort) : ''}</div>` + this.nutzungsSchalter(o); }
+  nutzungsSchalter(o) {
+    return `<div><div class="schalter" role="group" aria-label="Nutzungsart">${[['vermietung','Vermietung'], ['selbst','Selbstnutzung']]
+      .map(([id, t]) => `<button type="button" data-action="nutzung" data-id="${id}" aria-pressed="${o.nutzung === id}">${t}</button>`).join('')}</div></div>`;
+  }
   leer(text) {
     return `<div class="card"><p>${text}</p><button class="btn primary" data-action="neu">+ Neues Objekt</button></div>`;
   }
@@ -1902,12 +2358,13 @@ class App {
         <div class="t">${esc(o.name)}</div>
         <div class="sub">${esc(o.ort || '–')} · ${esc(o.art)} · ${Fmt.num(o.wohnflaeche, 0)} m² · Energie ${esc(Rechner.energieklasse(o) || 'unbekannt')}</div>
         <div class="chips">
+          ${Nutzung.selbst(o) ? '<span class="chip">Selbstnutzung</span>' : ''}
           ${o.denkmal ? '<span class="chip denkmal">Denkmal</span>' : ''}
           <span class="chip">Kaufpreis ${Fmt.eur(a.k.kp)}</span>
-          <span class="chip">Brutto ${Fmt.pct(a.k.bruttoRendite)}</span>
-          <span class="chip">Netto ${Fmt.pct(a.k.nettoRendite)}</span>
+          ${Nutzung.selbst(o) ? '' : `<span class="chip">Brutto ${Fmt.pct(a.k.bruttoRendite)}</span>
+          <span class="chip">Netto ${Fmt.pct(a.k.nettoRendite)}</span>`}
           <span class="chip">Faktor ${Fmt.num(a.k.faktor)}</span>
-          ${a.cf && a.fin.darlehen > 0 ? `<span class="chip">Cashflow ${Fmt.eur(a.cf.proMonat)}/Mon.</span>` : ''}
+          ${a.cf && a.fin.darlehen > 0 ? `<span class="chip">${Nutzung.selbst(o) ? 'Ggü. Miete ' + Fmt.eur(a.cf.nachMonat) : 'Cashflow ' + Fmt.eur(a.cf.proMonat)}/Mon.</span>` : ''}
         </div>
         <div class="row">
           <button class="btn" data-action="edit" data-id="${o.id}">Bearbeiten</button>
@@ -1923,9 +2380,9 @@ class App {
     if (!o) { box.innerHTML = this.leer('Lege zuerst ein Objekt an.'); return; }
     Massnahmen.sync(o);
     const offen = [...box.querySelectorAll('details:not([open])')].map(d => d.id);   // eingeklappte Bereiche merken
-    const sprung = FELDER_OBJEKT.map((g, n) => `<button data-sprung="gr-o-${n}">${g.gruppe}</button>`).join('');
+    const sprung = FELDER_OBJEKT.map((g, n) => Nutzung.gruppeSichtbar(g, o) ? `<button data-sprung="gr-o-${n}">${Nutzung.titel(g, o)}</button>` : '').join('');
     const satz = o.baujahr ? (o.baujahr < 1925 ? 2.5 : o.baujahr >= 2023 ? 3 : 2) : null;
-    box.innerHTML = `<div class="card" id="kurz"></div>
+    box.innerHTML = this.nutzungsSchalter(o) + `<div class="card" id="kurz"></div>
       <details class="card" id="inserat"${o.kaufpreis ? '' : ' open'}><summary>Aus ImmoScout24-Inserat übernehmen</summary>
         <div class="fields">
           ${this.feld({k:'exposeUrl', l:'Link zum Inserat', t:'text', voll:true, i:'Wird mit dem Objekt gespeichert, lässt sich hier öffnen und erscheint im PDF. Der Link allein füllt keine Felder: Die App darf die fremde Seite nicht auslesen. Dafür den Seitentext unten einfügen.'}, o.exposeUrl, 'o', o)}
@@ -1939,8 +2396,9 @@ class App {
       <div class="spruenge">${sprung}</div>
       <p class="sub" style="margin:0 2px 10px"><span class="calc"></span>geht in Berechnungen ein &nbsp;·&nbsp; <i>(i)</i> erklärt die Verwendung jeder Eingabe</p>`
       + this.formular(FELDER_OBJEKT, o, 'o')
-      + (satz && satz !== o.afa ? `<div class="note">Zum Baujahr ${o.baujahr} passt ein gesetzlicher AfA-Satz von ${Fmt.num(satz, 1)} % (aktuell ${Fmt.num(o.afa, 1)} %). <button class="btn" data-action="afa-vorschlag" data-id="${satz}">Übernehmen</button></div>` : '');
+      + (!Nutzung.selbst(o) && satz && satz !== o.afa ? `<div class="note">Zum Baujahr ${o.baujahr} passt ein gesetzlicher AfA-Satz von ${Fmt.num(satz, 1)} % (aktuell ${Fmt.num(o.afa, 1)} %). <button class="btn" data-action="afa-vorschlag" data-id="${satz}">Übernehmen</button></div>` : '');
     offen.filter(id => id !== 'inserat').forEach(id => { const d = document.getElementById(id); if (d) d.open = false; });
+    Entbehrlich.anwenden(o);
     this.aktualisiereKurz();
   }
   inseratLesen() {
@@ -1969,7 +2427,7 @@ class App {
   aktualisiereKurz() {
     const o = this.aktiv(), a = Bewertung.analyse(o), k = a.k;
     $('#kurz').innerHTML = `<div class="chips" style="margin:0">
-      <span class="chip">Brutto ${Fmt.pct(k.bruttoRendite)}</span><span class="chip">Netto ${Fmt.pct(k.nettoRendite)}</span>
+      ${Nutzung.selbst(o) ? '' : `<span class="chip">Brutto ${Fmt.pct(k.bruttoRendite)}</span><span class="chip">Netto ${Fmt.pct(k.nettoRendite)}</span>`}
       <span class="chip">Faktor ${Fmt.num(k.faktor)}</span><span class="chip">Nebenkosten ${Fmt.eur(k.nk.summe)}</span>
       <span class="chip">Gesamt ${Fmt.eur(k.gesamt)}</span>${a.score ? `<span class="chip">Score ${a.score.wert}</span>` : ''}
       <span class="chip${a.fehlt.length ? ' denkmal' : ''}">${a.fehlt.length ? a.fehlt.length + ' Angabe(n) für genaue Rechnung offen (siehe Analyse)' : 'Genaue Berechnung'}</span></div>`;
@@ -2034,6 +2492,10 @@ class App {
         .map(([id, t]) => `<label class="chk" style="flex:none;margin-right:8px"><input type="checkbox" data-pdf="${id}"${id === 'plan' ? '' : ' checked'}> ${t}</label>`).join('')}
       </div><button class="btn primary" data-action="pdf" style="margin-top:8px">PDF erstellen</button>
       <small class="fine">Es öffnet sich der Druckdialog. PC: Ziel „Als PDF speichern“ wählen. iPhone (Safari): Vorschau mit zwei Fingern aufziehen, dann Teilen → „In Dateien sichern“.</small></details>`;
+    if (Nutzung.selbst(o)) {
+      box.innerHTML = new EigennutzungAnsicht(this, o, a).seite({kopf:this.kopf(o), genau:this.genauKarte(a), pdf, score, kosten, hinweise, check});
+      return;
+    }
     box.innerHTML = this.kopf(o) + this.genauKarte(a) + pdf + score
       + abschnitt('Rendite') + einnahmen + `<div class="kpis">${kpis1}</div><div class="kpis">${kpis2}</div>`
       + abschnitt('Cashflow und Finanzierung') + `<div class="kpis">${kpis3}</div>`
@@ -2095,7 +2557,7 @@ class App {
         ['Zeitraum', 'AfA / Jahr', `Steuervorteil (Verhältnisse ${cf.jahr})`])
         : '<p class="sub">Erfasse die Maßnahmen mit der Einordnung „Denkmal-Maßnahme (§ 7i)“.</p>')
         + `<div class="note warn">Vor Baubeginn mit der Denkmalbehörde abstimmen und die Bescheinigung beantragen. Beim Kauf zählen nur Maßnahmen nach Abschluss des Vertrags. Zuschüsse mindern die begünstigten Kosten.</div>
-        <div class="note">Bei Eigennutzung gilt statt § 7i der § 10f EStG; das rechnet die App nicht.</div>`;
+        <div class="note">Bei Eigennutzung gilt statt § 7i der § 10f EStG. Dafür den Schalter auf „Selbstnutzung“ stellen.</div>`;
     }
     return `<div class="card"><h2>Abschreibung</h2>${grundlage}<h2 style="margin-top:16px">Restnutzungsdauer optimieren</h2>${rnd}
       <div class="note">Ein Restnutzungsdauergutachten kann eine höhere AfA begründen (§ 7 Abs. 4 Satz 2 EStG). Es muss auf das konkrete Gebäude eingehen. Stand 28.11.2026: Der Bundestag hat das Jahressteuergesetz 2026 laut Fachportalen am 12.11. ohne die vom Bundesrat vorgeschlagene Einschränkung beschlossen; die Zustimmung des Bundesrats stand noch aus.</div>
@@ -2144,13 +2606,14 @@ class App {
     Finanzierung.sync(o);
     box.innerHTML = this.kopf(o) + this.formular(FELDER_FINANZ, o.finanz, 'f') + '<div id="finErg"></div>';
     this.renderFinanzErgebnis();
+    Entbehrlich.anwenden(o);
   }
   renderFinanzErgebnis() {
     const o = this.aktiv(), box = $('#finErg');
     const a = Bewertung.analyse(o), fin = a.fin, cf = a.cf, f = o.finanz;
     if (!fin) { box.innerHTML = '<div class="card">Bitte zuerst einen Kaufpreis eingeben (Tab „Eingabe“).</div>'; return; }
     const p = fin.plan;
-    const hinweise = a.hinweise.filter(h => /Beleihungsauslauf|Rate|Anfangstilgung|Zinsbindung|Darlehenszins|Cashflow|Schuldendienst/.test(h.text));
+    const hinweise = a.hinweise.filter(h => /Beleihungsauslauf|Rate|Anfangstilgung|Zinsbindung|Darlehenszins|Cashflow|Schuldendienst|Wohnen im Eigentum/.test(h.text));
     const vorschlag = Math.round(fin.nk.summe + 0.2 * fin.kaufpreis);
     const kpis = this.kpi('Darlehen', Fmt.eur(fin.darlehen), '', `Beleihungsauslauf ${Fmt.num(fin.ltv, 0)} %`)
       + this.kpi('Eigenkapital', Fmt.eur(fin.ek), '', `${Fmt.num(fin.ekQuote, 0)} % des Gesamtbedarfs`)
@@ -2158,9 +2621,12 @@ class App {
       + this.kpi('Schuldenfrei nach', p.laufzeitText(), p.getilgt ? 'good' : 'bad', p.getilgt ? 'bis ' + p.datumEnde(f.start) : 'Rate erhöhen')
       + this.kpi('Zinsen gesamt', Fmt.eur(p.gesamtZinsen), '', `Gesamtzahlung ${Fmt.eur(p.gesamtZinsen + p.gesamtTilgung + p.gesamtSonder)}`)
       + this.kpi('Restschuld nach Bindung', Fmt.eur(p.restNachBindung), '', `alle Darlehen, ${f.bindung} Jahre (Hauptdarlehen)`)
-      + (cf ? this.kpi('Cashflow / Monat', Fmt.eur(cf.proMonat), cf.vor >= 0 ? 'good' : 'bad', `vor Steuern, Ø ${cf.jahr}`)
-            + this.kpi('Cashflow nach Steuern', Fmt.eur(cf.nachMonat), cf.nach >= 0 ? 'good' : 'warn', (a.fehlt.length ? 'vereinfacht, ' : '') + cf.jahr)
-            + this.kpi('Eigenkapitalrendite', Fmt.pct(cf.ekRendite), ampel(cf.ekRendite, 5, 2), String(cf.jahr)) : '');
+      + (!cf ? '' : Nutzung.selbst(o)
+        ? this.kpi('Gegenüber Miete / Monat', Fmt.eur(cf.proMonat), cf.vor >= 0 ? 'good' : 'warn', `vor Steuervorteil, Ø ${cf.jahr}`)
+          + this.kpi('Mit Steuervorteil', Fmt.eur(cf.nachMonat), cf.nach >= 0 ? 'good' : 'warn', (a.fehlt.length ? 'vereinfacht, ' : '') + cf.jahr)
+        : this.kpi('Cashflow / Monat', Fmt.eur(cf.proMonat), cf.vor >= 0 ? 'good' : 'bad', `vor Steuern, Ø ${cf.jahr}`)
+          + this.kpi('Cashflow nach Steuern', Fmt.eur(cf.nachMonat), cf.nach >= 0 ? 'good' : 'warn', (a.fehlt.length ? 'vereinfacht, ' : '') + cf.jahr)
+          + this.kpi('Eigenkapitalrendite', Fmt.pct(cf.ekRendite), ampel(cf.ekRendite, 5, 2), String(cf.jahr)));
     const szen = Finanzierung.szenarien(fin).map(s => `<tr class="${s.d === 0 ? 'base' : ''}">
         <td>${Fmt.pct(s.zins2)}${s.d === 0 ? ' (Annahme)' : ''}</td><td>${s.plan.laufzeitText()}</td><td>${Fmt.eur(s.plan.gesamtZinsen)}</td>
         <td>${s.d === 0 ? '–' : (s.plan.gesamtZinsen - p.gesamtZinsen >= 0 ? '+' : '') + Fmt.eur(s.plan.gesamtZinsen - p.gesamtZinsen)}</td></tr>`).join('');
