@@ -5,115 +5,175 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Immo-Analyse">
-<meta name="theme-color" content="#0f766e">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#18202a" media="(prefers-color-scheme: dark)">
 <title>Immobilienanalyse</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   /* ---------- Farben ---------- */
-  :root{--bg:#f2f4f7;--card:#fff;--soft:#f6f8fa;--text:#17212e;--muted:#5d6879;--line:#e3e7ed;--accent:#0f766e;--tint:#e6f4f2;
-        --head:#0f766e;--good:#15803d;--warn:#b45309;--bad:#dc2626;--info:#2563eb;--calc:#0f766e}
+  :root{--bg:#f4f6f8;--card:#fff;--soft:#f6f8f9;--text:#15222e;--muted:#586675;--line:#e2e7ec;--feld:#cdd5dd;
+        --accent:#0e5563;--accent-text:#fff;--tint:#e7f0f2;--flaeche:rgba(14,85,99,.12);
+        --good:#18794e;--warn:#a85b07;--bad:#c4332f;--info:#3567b7;--calc:#0e5563}
   @media (prefers-color-scheme:dark){
-    :root{--bg:#0e1319;--card:#171f29;--soft:#1e2835;--text:#e8edf3;--muted:#97a4b5;--line:#2a3543;--accent:#2dd4bf;--tint:#123b39;
-          --head:#115e59;--good:#4ade80;--warn:#fbbf24;--bad:#f87171;--info:#60a5fa;--calc:#2dd4bf}
+    :root{--bg:#10151b;--card:#18202a;--soft:#1d2732;--text:#e7edf2;--muted:#9aa8b6;--line:#2a3541;--feld:#3a4857;
+          --accent:#6cc4d3;--accent-text:#08242b;--tint:#163640;--flaeche:rgba(108,196,211,.16);
+          --good:#5ccf93;--warn:#e9ad54;--bad:#f2807b;--info:#82aaf0;--calc:#6cc4d3}
   }
   /* ---------- Grundlayout ---------- */
   *{box-sizing:border-box}
-  body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
-  header{position:sticky;top:0;z-index:5;background:var(--head);color:#fff;display:flex;gap:12px;align-items:center;
-         padding:calc(env(safe-area-inset-top) + 10px) max(16px,calc((100vw - 948px)/2)) 10px}
-  header h1{font-size:17px;margin:0;white-space:nowrap;letter-spacing:.2px}
-  header select{flex:1;min-width:0;margin:0}
-  main{max-width:980px;margin:0 auto;padding:16px 16px 110px}
-  nav{position:fixed;bottom:0;left:0;right:0;z-index:6;display:flex;justify-content:center;background:var(--card);border-top:1px solid var(--line);
-      padding-bottom:env(safe-area-inset-bottom)}
-  nav button{flex:1 1 auto;min-width:0;max-width:163px;padding:7px 1px 8px;border:0;background:none;color:var(--muted);font:600 10.5px/1.3 inherit;font-family:inherit;cursor:pointer}
-  nav button span{display:block;font-size:19px;line-height:1.35}
-  nav button.on{color:var(--accent);box-shadow:inset 0 3px 0 var(--accent)}
-  @media (max-width:400px){nav button{font-size:9.5px!important}}
+  body{margin:0;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);
+       font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:center;
+         min-height:62px;padding:calc(env(safe-area-inset-top) + 10px) max(16px,calc((100vw - 928px)/2)) 10px}
+  header h1{font-size:17px;font-weight:700;letter-spacing:-.2px;margin:0;white-space:nowrap;color:var(--accent)}
+  header select{flex:1;min-width:0;max-width:380px;margin:0 0 0 auto}
+  main{max-width:960px;margin:0 auto;padding:20px 16px calc(96px + env(safe-area-inset-bottom))}
   .view{display:none}.view.on{display:block}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(15,23,42,.05)}
-  details.card>summary{font-weight:700;cursor:pointer}
-  details.card[open]>summary{margin-bottom:14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
-  h2{font-size:16px;margin:0 0 10px}
-  h3.abschnitt{font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:22px 2px 8px}
+  /* ---------- Navigation: Handy unten, ab 820 px oben ---------- */
+  nav{position:fixed;bottom:0;left:0;right:0;z-index:6;display:flex;justify-content:center;background:var(--card);
+      border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  nav button{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 1px 8px;border:0;
+             background:none;color:var(--muted);font-family:inherit;font-size:10.5px;font-weight:500;line-height:1.2;cursor:pointer}
+  nav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  nav button.on{color:var(--accent);font-weight:700}
+  @media (max-width:400px){nav button{font-size:9.5px}}
+  @media (min-width:820px){
+    nav{position:sticky;top:62px;bottom:auto;justify-content:flex-start;gap:4px;border-top:0;border-bottom:1px solid var(--line);
+        padding:0 max(16px,calc((100vw - 928px)/2))}
+    nav button{flex:none;flex-direction:row;gap:8px;padding:12px 14px 10px;font-size:14px;border-bottom:2px solid transparent}
+    nav button.on{border-bottom-color:var(--accent)}
+    nav svg{width:18px;height:18px}
+    body{display:flex;flex-direction:column}
+    header{order:-2}nav{order:-1}
+    main{width:100%;padding-bottom:48px}
+  }
+  /* ---------- Flächen und Überschriften ---------- */
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px}
+  details{scroll-margin-top:122px}
+  details>summary{cursor:pointer;list-style:none;display:block;position:relative;padding-right:28px}
+  details>summary::-webkit-details-marker{display:none}
+  details>summary::after{content:"";position:absolute;right:4px;top:.45em;width:7px;height:7px;border:solid var(--muted);border-width:0 1.6px 1.6px 0;
+          transform:rotate(45deg)}
+  details[open]>summary::after{transform:rotate(225deg)}
+  details.card>summary{font-weight:600}
+  details.card[open]>summary{margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+  h2{font-size:16px;font-weight:650;letter-spacing:-.1px;margin:0 0 10px}
+  h3.abschnitt{font-size:19px;font-weight:700;letter-spacing:-.3px;margin:32px 2px 12px}
   .sub{color:var(--muted);font-size:13px}
   /* ---------- Formulare ---------- */
-  .fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px 12px;align-items:start}
+  .fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px 16px;align-items:start}
   .fld{min-width:0}
-  .fld .kopf{display:flex;gap:6px;align-items:flex-start;justify-content:space-between}
-  .fld label,.chk{display:block;font-size:12.5px;color:var(--muted)}
-  .fld small,.erkl{display:block;font-size:11.5px;color:var(--muted);margin-top:3px}
-  .erkl{background:var(--soft);border-radius:7px;padding:5px 8px}
+  .fld .kopf{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+  .fld label{display:block;font-size:13px;font-weight:500}
+  .fld small,.erkl{display:block;font-size:12px;line-height:1.45;color:var(--muted);margin-top:5px}
   .erkl:empty{display:none}
-  .u{opacity:.8}.voll{grid-column:1/-1}
-  .calc{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--calc);margin-right:6px;vertical-align:1px}
-  .ib{flex:none;width:20px;height:20px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--muted);
-      font:italic 700 12px/1 Georgia,serif;cursor:pointer;padding:0}
-  .ib[aria-expanded="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
-  .info{background:var(--tint);border-radius:8px;padding:8px 10px;font-size:12.5px;margin-top:6px}
-  .info ul{margin:4px 0 0;padding-left:18px}
-  .chk{display:flex;gap:9px;align-items:center;font-size:14px;color:var(--text);padding:5px 0;flex:1}
+  .u{color:var(--muted);font-weight:400}.voll{grid-column:1/-1}
+  .calc{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--calc);margin-right:7px;vertical-align:2px}
+  .ib{flex:none;width:20px;height:20px;border-radius:50%;border:1px solid var(--feld);background:none;color:var(--muted);
+      font:600 12px/1 Georgia,serif;font-style:italic;cursor:pointer;padding:0}
+  .ib[aria-expanded="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+  .info{background:var(--tint);border-radius:8px;padding:10px 12px;font-size:12.5px;margin-top:8px}
+  .info ul{margin:6px 0 0;padding-left:18px}
+  .chk,.fld label.chk{display:flex;gap:10px;align-items:center;font-size:14px;font-weight:400;padding:6px 0;flex:1}
   .chk input{width:18px;height:18px;flex:none;margin:0;accent-color:var(--accent)}
-  input,select,textarea{width:100%;font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;
-        background:var(--soft);color:var(--text);margin-top:4px}
-  input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:0}
-  input[readonly]{opacity:.6}
+  input,select,textarea{width:100%;font:inherit;font-size:16px;font-weight:400;min-height:42px;padding:8px 11px;border:1px solid var(--feld);
+        border-radius:8px;background:var(--card);color:var(--text);margin-top:6px}
+  input[type=checkbox]{min-height:0}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
+  input[readonly]{background:var(--soft);color:var(--muted)}
   /* ---------- Bedienelemente ---------- */
-  .btn{display:inline-block;font:inherit;font-weight:600;padding:9px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer;text-decoration:none}
-  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-  @media (prefers-color-scheme:dark){.btn.primary,.ib[aria-expanded="true"]{color:#06221f}}
+  .btn{display:inline-block;font:inherit;font-size:14px;font-weight:600;min-height:40px;padding:8px 16px;border-radius:8px;
+       border:1px solid var(--feld);background:var(--card);color:var(--text);cursor:pointer;text-decoration:none}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
   .btn.danger{color:var(--bad)}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-  .spruenge{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px;padding-bottom:3px}
-  .spruenge button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:20px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer}
-  /* ---------- Kennzahlen ---------- */
-  .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-bottom:14px}
-  .kpi{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:12px;padding:10px 12px}
-  .kpi.good{border-left-color:var(--good)}.kpi.warn{border-left-color:var(--warn)}.kpi.bad{border-left-color:var(--bad)}.kpi.info{border-left-color:var(--info)}
-  .kpi .l{font-size:12px;color:var(--muted)}.kpi .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}.kpi .s{font-size:11.5px;color:var(--muted)}
+  .spruenge{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px;padding-bottom:4px;scrollbar-width:thin}
+  .spruenge button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:6px 12px;
+       font:inherit;font-size:13px;cursor:pointer}
+  .spruenge button:hover{border-color:var(--accent)}
+  /* ---------- Kennzahlen: zusammenhängendes Raster ---------- */
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:1px;background:var(--card);border:1px solid var(--line);
+       border-radius:12px;overflow:hidden;margin-bottom:14px}
+  .kpi{padding:14px 16px;box-shadow:0 0 0 1px var(--line)}
+  .kpi .l{font-size:12.5px;color:var(--muted);line-height:1.35}
+  .kpi.good .v::after,.kpi.warn .v::after,.kpi.bad .v::after,.kpi.info .v::after{content:"";display:inline-block;width:8px;height:8px;
+       border-radius:50%;margin-left:8px;vertical-align:.2em}
+  .kpi.good .v::after{background:var(--good)}.kpi.warn .v::after{background:var(--warn)}
+  .kpi.bad .v::after{background:var(--bad)}.kpi.info .v::after{background:var(--info)}
+  .kpi .l{overflow-wrap:anywhere}
+  .kpi .v{font-size:22px;font-weight:700;letter-spacing:-.5px;margin:4px 0 2px}
+  .kpi .s{font-size:12px;line-height:1.4;color:var(--muted)}
+  /* ---------- Objektliste ---------- */
   .obj{cursor:pointer}
-  .obj .t{font-weight:700;font-size:16px}
-  .chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
-  .chip{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:3px 9px;font-size:12px}
+  .obj:hover{border-color:var(--accent)}
+  .obj .t{font-weight:650;font-size:17px;letter-spacing:-.2px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+  .chip{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:3px 9px;font-size:12.5px}
   .chip.denkmal{border-color:var(--warn);color:var(--warn)}
-  .badge{float:right;min-width:44px;text-align:center;border-radius:20px;padding:3px 10px;font-weight:700;color:#fff;background:var(--muted)}
-  .badge.good{background:#15803d}.badge.warn{background:#b45309}.badge.bad{background:#dc2626}
-  table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
-  td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right}
-  td:first-child,th:first-child{text-align:left}
-  tr.sum td{font-weight:700}tr.base td{background:var(--tint)}
-  .note{padding:9px 12px;border-radius:9px;margin-bottom:7px;font-size:14px;border-left:4px solid var(--info);background:var(--soft)}
-  .note.warn{border-left-color:var(--warn)}.note.ok{border-left-color:var(--good)}
-  .scorebox{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
-  .score{font-size:44px;font-weight:800;min-width:86px;text-align:center;line-height:1.1}
-  .score.good{color:var(--good)}.score.warn{color:var(--warn)}.score.bad{color:var(--bad)}
-  .bars{flex:1;min-width:200px}
-  .bar{display:grid;grid-template-columns:130px 1fr 66px;gap:8px;align-items:center;font-size:12px;color:var(--muted);margin:3px 0}
-  .bar .spur{height:7px;border-radius:4px;background:var(--line);overflow:hidden}
+  .badge{float:right;min-width:42px;height:42px;line-height:38px;margin-left:12px;text-align:center;border-radius:50%;
+       border:2px solid var(--muted);font-weight:700}
+  .badge.good{border-color:var(--good);color:var(--good)}.badge.warn{border-color:var(--warn);color:var(--warn)}.badge.bad{border-color:var(--bad);color:var(--bad)}
+  /* ---------- Tabellen und Hinweise ---------- */
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td,th{padding:9px 6px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+  td:first-child,th:first-child{text-align:left;padding-left:0}
+  td:last-child,th:last-child{padding-right:0}
+  th{font-size:12.5px;font-weight:600;color:var(--muted)}
+  tr:last-child td{border-bottom:0}
+  tr.sum td{font-weight:700;border-top:1.5px solid var(--text)}tr.base td{background:var(--tint)}
+  .note{position:relative;padding:11px 14px 11px 34px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px;font-size:14px;background:var(--soft)}
+  .note::before{content:"";position:absolute;left:14px;top:18px;width:8px;height:8px;border-radius:50%;background:var(--info)}
+  .note.warn::before{background:var(--warn)}.note.ok::before{background:var(--good)}
+  .note .btn{margin-top:8px}
+  .card.offen{border-color:var(--warn)}
+  /* ---------- Score als Ring ---------- */
+  .scorebox{display:flex;gap:32px;align-items:center;flex-wrap:wrap}
+  .score-spalte{text-align:center}
+  .score{--farbe:var(--muted);width:132px;height:132px;border-radius:50%;display:grid;place-items:center;margin:0 auto 8px;
+       background:conic-gradient(var(--farbe) calc(var(--wert)*1%),var(--line) 0)}
+  .score span{width:112px;height:112px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:42px;font-weight:750;letter-spacing:-1.5px}
+  .score.good{--farbe:var(--good)}.score.warn{--farbe:var(--warn)}.score.bad{--farbe:var(--bad)}
+  .urteil{font-weight:600}
+  .bars{flex:1;min-width:220px}
+  .bar{display:grid;grid-template-columns:132px 1fr 56px;gap:10px;align-items:center;font-size:12.5px;margin:7px 0}
+  .bar .spur{height:5px;border-radius:3px;background:var(--line);overflow:hidden}
   .bar i{display:block;height:100%;background:var(--accent)}
-  .bar b{font-weight:500;text-align:right}
-  .chartbox{position:relative;height:260px;margin-bottom:14px}
+  .bar b{font-weight:400;color:var(--muted);text-align:right}
+  .chartbox{position:relative;height:270px;margin-bottom:14px}
   .scroll{overflow-x:auto}
-  small.fine{display:block;color:var(--muted);font-size:12px;margin-top:6px}
-  /* ---------- Stellplätze, Besichtigung ---------- */
-  .zeile{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px}
-  .frage{padding:11px 0;border-bottom:1px solid var(--line)}
-  .frage:last-child{border-bottom:0}
-  .frage .q{font-weight:600;font-size:14px}
-  .frage .antwort{display:grid;grid-template-columns:150px 1fr;gap:8px}
-  .frage select,.frage textarea{font-size:16px;margin-top:6px}
-  .frage.kritisch{border-left:4px solid var(--bad);padding-left:9px}
-  .frage.ok{border-left:4px solid var(--good);padding-left:9px}
-  @media (max-width:520px){.frage .antwort{grid-template-columns:1fr;gap:0}.bar{grid-template-columns:120px 1fr 52px}.bars{flex-basis:100%}.scorebox>div:first-child{margin:0 auto}}
+  small.fine{display:block;color:var(--muted);font-size:12px;margin-top:10px}
+  /* ---------- Listen und Besichtigung ---------- */
+  .zeile{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:10px}
+  .frage{padding:14px 0;border-bottom:1px solid var(--line)}
+  .frage:last-child{border-bottom:0;padding-bottom:0}
+  .frage .q{font-weight:600;font-size:14.5px}
+  .frage .antwort{display:grid;grid-template-columns:160px 1fr;gap:8px}
+  .frage textarea{min-height:42px}
+  .frage.kritisch select{border-color:var(--bad);box-shadow:inset 4px 0 0 var(--bad)}
+  .frage.ok select{border-color:var(--good);box-shadow:inset 4px 0 0 var(--good)}
+  @media (max-width:520px){
+    .card{padding:15px 12px}
+    table{font-size:12.5px}td,th{padding:8px 3px}th{font-size:11.5px;overflow-wrap:anywhere}
+    td:not(:first-child){white-space:nowrap}td:first-child{-webkit-hyphens:auto;hyphens:auto}
+    .scroll td,.scroll th{font-size:11.5px}
+    .fields{grid-template-columns:1fr}
+    .frage .antwort{grid-template-columns:1fr;gap:0}
+    .bars{flex-basis:100%}.bar{grid-template-columns:118px 1fr 50px}
+    .score-spalte{margin:0 auto}
+    .kpis{grid-template-columns:1fr 1fr}.kpi{padding:12px}.kpi .v{font-size:19px}
+  }
   /* ---------- PDF-Bericht (nur im Druck sichtbar) ---------- */
   #druck{display:none}
   @media print{
     @page{size:A4;margin:14mm 13mm}
     body{background:#fff;color:#111;font-size:10pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     header,nav,main{display:none!important}
+    #druck .box{display:inline-block;width:9px;height:9px;border:1px solid #555;margin:0 3px 0 0;vertical-align:-1px}
     #druck{display:block}
-    #druck h1{font-size:17pt;margin:0;color:#0f766e}
-    #druck h2{font-size:12pt;margin:14px 0 5px;color:#0f766e;border-bottom:1.5px solid #0f766e;padding-bottom:2px;break-after:avoid}
+    #druck h1{font-size:17pt;margin:0;color:#0e5563}
+    #druck h2{font-size:12pt;margin:14px 0 5px;color:#0e5563;border-bottom:1.5px solid #0e5563;padding-bottom:2px;break-after:avoid}
     #druck h4{font-size:10pt;margin:8px 0 2px;break-after:avoid}
     #druck table{font-size:9pt}
     #druck td,#druck th{padding:2.5px 4px;border-bottom:1px solid #ddd;vertical-align:top}
@@ -142,13 +202,13 @@
   <section id="view-besichtigung" class="view"></section>
   <section id="view-backup" class="view"></section>
 </main>
-<nav>
-  <button data-tab="objekte"><span>🏘️</span>Objekte</button>
-  <button data-tab="eingabe"><span>✏️</span>Eingabe</button>
-  <button data-tab="analyse"><span>📊</span>Analyse</button>
-  <button data-tab="finanz"><span>💶</span>Finanzen</button>
-  <button data-tab="besichtigung"><span>🔍</span>Besichtigung</button>
-  <button data-tab="backup"><span>💾</span>Backup</button>
+<nav aria-label="Bereiche">
+  <button data-tab="objekte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5l8-2v18M12 9l8 2v10M2 21h20M7.5 8h1M7.5 12h1M7.5 16h1M16 14h.5M16 17h.5"/></svg>Objekte</button>
+  <button data-tab="eingabe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg>Eingabe</button>
+  <button data-tab="analyse"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 16v-4M12.5 16V8M17 16v-6"/></svg>Analyse</button>
+  <button data-tab="finanz"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6.5A7 7 0 1 0 17 17.5M4 10h9M4 14h8"/></svg>Finanzen</button>
+  <button data-tab="besichtigung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20"/></svg>Besichtigung</button>
+  <button data-tab="backup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 10.5L12 15l4.5-4.5M4 17v3h16v-3"/></svg>Backup</button>
 </nav>
 <div id="druck"></div>
 
@@ -988,7 +1048,7 @@ class Diagramme {
   constructor() { this.charts = {}; }
   farben() {
     const c = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-    return {accent:c('--accent'), muted:c('--muted'), good:c('--good'), warn:c('--warn'), line:c('--line'), text:c('--text')};
+    return {accent:c('--accent'), flaeche:c('--flaeche'), muted:c('--muted'), good:c('--good'), warn:c('--warn'), line:c('--line'), text:c('--text')};
   }
   zeichne(id, config) {
     if (this.charts[id]) this.charts[id].destroy();
@@ -1023,7 +1083,7 @@ class Diagramme {
     const netto = labels.map((_, i) => wert[i] - rest[i]);
     this.zeichne(id, {type:'line', plugins:[this.marker()],
       data:{labels, datasets:[
-        {label:'Restschuld', data:rest, borderColor:c.accent, backgroundColor:'rgba(15,118,110,.15)', fill:true, tension:.2, pointRadius:0},
+        {label:'Restschuld', data:rest, borderColor:c.accent, backgroundColor:c.flaeche, fill:true, tension:.2, pointRadius:0},
         {label:'Immobilienwert', data:wert, borderColor:c.muted, borderDash:[6, 4], pointRadius:0},
         {label:'Nettovermögen', data:netto, borderColor:c.good, pointRadius:0}]},
       options:Object.assign(this.basis(c), {
@@ -1402,7 +1462,7 @@ class Inserat {
     const zustand = this.wert(['Objektzustand'], /\S/);
     if (zustand) {
       const z = [[/sanierungsbedürftig|abriss/i,1],[/renovierungsbedürftig/i,2],[/erstbezug|neuwertig|kernsaniert/i,5],[/modernisiert|saniert|renoviert/i,4],[/gepflegt/i,3]].find(([re]) => re.test(zustand));
-      if (z) add('zustand', 'Zustand', z[1], zustand + ' → Stufe ' + z[1]);
+      if (z) add('zustand', 'Zustand', z[1], zustand + ' (Stufe ' + z[1] + ')');
     }
     // Provision: Prozentsatz oder provisionsfrei
     const provision = this.wert(['Provision für Käufer', 'Käuferprovision', 'Maklerprovision', 'Provision'], /%|provisionsfrei|keine/i);
@@ -1448,7 +1508,7 @@ class Rechenwege {
     if (q < 1) ergebnis.push([`Abziehbar sind nur ${Fmt.pct(q * 100, 0)} der Abzüge (§ 21 Abs. 2)`, '']);
     ergebnis.push(Rechenwege.zeile(['Einkünfte aus Vermietung', Fmt.eur(r.ergebnis)], true));
     const rechner = new Steuer(o), index = cf.jahr - Monat.jahr(Monat.uebergang(o));
-    if (!rechner.genau) return {ergebnis, kopf:null, steuer:[['≈ Steuer = Einkünfte × ' + Fmt.pct(o.finanz.steuersatz, 0), Fmt.eur(r.steuer)]],
+    if (!rechner.genau) return {ergebnis, kopf:null, steuer:[['Steuer (vereinfacht) = Einkünfte × ' + Fmt.pct(o.finanz.steuersatz, 0), Fmt.eur(r.steuer)]],
       text:'Vereinfacht, weil das zu versteuernde Einkommen fehlt. Positiv = Zahlung, negativ = Erstattung.'};
     const ohneZve = o.zve * Math.pow(1 + (o.zveSteigerung || 0) / 100, index);
     const mit = rechner.tarif.mitAenderung(ohneZve, r.ergebnis);
@@ -1517,7 +1577,7 @@ class PdfBericht {
   // Genauigkeitsstatus, Rechenwege Steuer und Verkauf
   rechenwege() {
     const {cf, prognose:p, fehlt} = this.a, o = this.o;
-    let h = '<h2>Genauigkeit</h2>' + (fehlt.length ? `<p><b>≈ Teilweise vereinfacht gerechnet.</b> Es fehlen:</p><ul>${fehlt.map(f => `<li>${f.angabe} (ersatzweise: ${f.ersatz})</li>`).join('')}</ul>`
+    let h = '<h2>Genauigkeit</h2>' + (fehlt.length ? `<p><b>Teilweise vereinfacht gerechnet.</b> Es fehlen:</p><ul>${fehlt.map(f => `<li>${f.angabe} (ersatzweise: ${f.ersatz})</li>`).join('')}</ul>`
       : '<p><b>Alle für die genaue Berechnung abgefragten Angaben sind vorhanden.</b></p>')
       + `<ul class="meta">${Genauigkeit.ANNAHMEN.map(t => `<li>${t}</li>`).join('')}</ul>`;
     if (cf) { const t = Rechenwege.steuer(o, this.a); h += `<h2>Steuerberechnung ${cf.jahr}</h2>${this.tabelle(t.ergebnis)}<h4>Steuerwirkung</h4>${this.tabelle(t.steuer, t.kopf)}<p class="meta">${t.text}</p>`; }
@@ -1538,7 +1598,7 @@ class PdfBericht {
     if (p) rendite.push([`Verkaufswert ${Monat.text(p.ende)}`, Fmt.eur(p.wert)], ['Nettoerlös aus Verkauf', Fmt.eur(p.erloes)],
       ['Gesamtgewinn', Fmt.eur(p.gewinn)], ['Eigenkapitalrendite p. a. (IRR)', Fmt.pct(p.irr)]);
     const bewertung = sc ? `<p><b style="font-size:14pt">Score ${sc.wert} / 100 – ${sc.urteil}</b><br><span class="meta">${sc.teile.map(t => `${t.n}: ${Math.round(t.v * 100)} % (Gew. ${t.w})`).join(' · ')}${sc.ausgelassen.length ? ' · nicht bewertet: ' + sc.ausgelassen.join(', ') : ''}</span></p>` : '';
-    return `<h2>Ergebnisse ${this.a.fehlt.length ? '(≈ teilweise vereinfacht)' : ''}</h2>${bewertung}${this.tabelle(rendite)}<h2>Hinweise</h2><ul>${hinweise.map(h => `<li>${h.text}</li>`).join('')}</ul>`;
+    return `<h2>Ergebnisse ${this.a.fehlt.length ? '(teilweise vereinfacht)' : ''}</h2>${bewertung}${this.tabelle(rendite)}<h2>Hinweise</h2><ul>${hinweise.map(h => `<li>${h.text}</li>`).join('')}</ul>`;
   }
   diagramm() {
     const {fin} = this.a, p = fin.plan;
@@ -1575,7 +1635,7 @@ class PdfBericht {
     return `<h2>Besichtigung</h2><p class="meta">Termin: ${o.besichtigungDatum ? esc(o.besichtigungDatum.split('-').reverse().join('.')) : '______'} · Ansprechpartner: ${esc(o.besichtigungKontakt) || '______'} · ${Besichtigung.stand(o)}</p>`
       + Besichtigung.themen(o).map(g => `<h4>${g.thema}</h4><table>${g.fragen.map(([id, q, tipp]) => {
         const a = Besichtigung.antwort(o, id);
-        const status = a.s ? `<b>${esc(STATUS_OPT.find(x => x[0] === a.s)?.[1] || a.s)}</b>` : '☐ ok &nbsp;☐ kritisch';
+        const status = a.s ? `<b>${esc(STATUS_OPT.find(x => x[0] === a.s)?.[1] || a.s)}</b>` : '<i class="box"></i>ok &nbsp;<i class="box"></i>kritisch';
         return `<tr><td class="txt" style="width:52%">${q}<br><span class="meta">${tipp}</span></td><td class="txt" style="width:17%">${status}</td>
           <td class="txt">${a.n ? esc(a.n).replace(/\n/g, '<br>') : '<span class="linie"></span><span class="linie"></span>'}</td></tr>`;
       }).join('')}</table>`).join('');
@@ -1647,7 +1707,7 @@ class App {
     const sprung = e.target.closest('[data-sprung]');
     if (sprung) {
       const ziel = document.getElementById(sprung.dataset.sprung);
-      if (ziel) { ziel.open = true; window.scrollTo({top:ziel.getBoundingClientRect().top + window.scrollY - 70, behavior:'smooth'}); }
+      if (ziel) { ziel.open = true; ziel.scrollIntoView({behavior:'smooth'}); }
       return;
     }
     const b = e.target.closest('[data-action]');
@@ -1762,7 +1822,7 @@ class App {
     // Info-Text; bei Dropdowns zusätzlich alle Auswahlmöglichkeiten
     const liste = (f.t === 'select' && f.k !== 'bundesland')
       ? '<ul>' + f.o.map(([, t, e]) => `<li><b>${esc(t)}:</b> ${esc(e)}</li>`).join('') + '</ul>' : '';
-    const info = `<div class="info" hidden><b>${f.r ? '● Geht in Berechnungen ein.' : '○ Keine Wirkung auf die Zahlenrechnung.'}</b><br>${f.i || ''}${liste}</div>`;
+    const info = `<div class="info" hidden><b>${f.r ? 'Geht in Berechnungen ein.' : 'Keine Wirkung auf die Zahlenrechnung.'}</b><br>${f.i || ''}${liste}</div>`;
     let inp, erkl = '';
     if (f.t === 'checkbox')
       return `<div class="fld ${f.voll ? 'voll' : ''}"><div class="kopf"><label class="chk"><input type="checkbox" ${attr}${wert ? ' checked' : ''}> <span>${punkt}${f.l}</span></label>${knopf}</div>${info}</div>`;
@@ -1798,8 +1858,8 @@ class App {
   genauKarte(a, offen = false) {
     if (!a.fehlt.length) return '<div class="note ok"><b>Genaue Berechnung:</b> Alle dafür abgefragten Angaben sind vorhanden. Zukunftsannahmen und Grenzen stehen weiterhin darunter.</div>'
       + this.annahmen();
-    return `<details class="card" style="border-left:4px solid var(--warn)"${offen ? ' open' : ''}><summary>≈ Teilweise vereinfacht gerechnet: ${a.fehlt.length} Angabe(n) fehlen</summary>
-      ${a.fehlt.map(f => `<div class="note warn"><b>${f.angabe}</b><br><span class="sub">Ersatzweise: ${f.ersatz}</span><br><button class="btn" data-action="gehe" data-id="${f.gruppe}">Ergänzen →</button></div>`).join('')}</details>` + this.annahmen();
+    return `<details class="card offen"${offen ? ' open' : ''}><summary>Teilweise vereinfacht gerechnet: ${a.fehlt.length} Angabe(n) fehlen</summary>
+      ${a.fehlt.map(f => `<div class="note warn"><b>${f.angabe}</b><br><span class="sub">Ersatzweise: ${f.ersatz}</span><br><button class="btn" data-action="gehe" data-id="${f.gruppe}">Angabe ergänzen</button></div>`).join('')}</details>` + this.annahmen();
   }
   annahmen() {
     return `<details class="card"><summary>Annahmen und Grenzen der Berechnung</summary><ul>${Genauigkeit.ANNAHMEN.map(t => `<li>${t}</li>`).join('')}</ul></details>`;
@@ -1807,7 +1867,7 @@ class App {
   gehe(gruppe) {
     this.setTab('eingabe');
     const n = FELDER_OBJEKT.findIndex(g => g.gruppe === gruppe), ziel = document.getElementById('gr-o-' + n);
-    if (ziel) { ziel.open = true; window.scrollTo(0, ziel.getBoundingClientRect().top + window.scrollY - 70); }
+    if (ziel) { ziel.open = true; ziel.scrollIntoView(); }
   }
   kpi(l, v, cls = '', s = '') { return `<div class="kpi ${cls}"><div class="l">${l}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`; }
   kopf(o) { return `<div class="sub" style="margin:0 2px 8px">${esc(o.name)}${o.ort ? ' · ' + esc(o.ort) : ''}</div>`; }
@@ -1842,7 +1902,7 @@ class App {
         <div class="t">${esc(o.name)}</div>
         <div class="sub">${esc(o.ort || '–')} · ${esc(o.art)} · ${Fmt.num(o.wohnflaeche, 0)} m² · Energie ${esc(Rechner.energieklasse(o) || 'unbekannt')}</div>
         <div class="chips">
-          ${o.denkmal ? '<span class="chip denkmal">🏛️ Denkmal</span>' : ''}
+          ${o.denkmal ? '<span class="chip denkmal">Denkmal</span>' : ''}
           <span class="chip">Kaufpreis ${Fmt.eur(a.k.kp)}</span>
           <span class="chip">Brutto ${Fmt.pct(a.k.bruttoRendite)}</span>
           <span class="chip">Netto ${Fmt.pct(a.k.nettoRendite)}</span>
@@ -1870,7 +1930,7 @@ class App {
         <div class="fields">
           ${this.feld({k:'exposeUrl', l:'Link zum Inserat', t:'text', voll:true, i:'Wird mit dem Objekt gespeichert, lässt sich hier öffnen und erscheint im PDF. Der Link allein füllt keine Felder: Die App darf die fremde Seite nicht auslesen. Dafür den Seitentext unten einfügen.'}, o.exposeUrl, 'o', o)}
         </div>
-        <div class="row" style="margin-top:8px"><button class="btn" data-action="inserat-oeffnen">Inserat öffnen ↗</button></div>
+        <div class="row" style="margin-top:8px"><button class="btn" data-action="inserat-oeffnen">Inserat öffnen</button></div>
         <p class="sub">1. Inserat öffnen und alle Abschnitte ausklappen. 2. Seite komplett markieren und kopieren (PC: Strg+A, Strg+C · iPhone: Text antippen und halten, Auswahl auf die ganze Seite ziehen, „Kopieren“). 3. Hier einfügen und auswerten.</p>
         <textarea id="exposeText" rows="5" placeholder="Kopierten Text des Inserats hier einfügen" aria-label="Text des Inserats"></textarea>
         <div class="row" style="margin-top:8px"><button class="btn primary" data-action="inserat-lesen">Text auswerten</button></div>
@@ -1912,7 +1972,7 @@ class App {
       <span class="chip">Brutto ${Fmt.pct(k.bruttoRendite)}</span><span class="chip">Netto ${Fmt.pct(k.nettoRendite)}</span>
       <span class="chip">Faktor ${Fmt.num(k.faktor)}</span><span class="chip">Nebenkosten ${Fmt.eur(k.nk.summe)}</span>
       <span class="chip">Gesamt ${Fmt.eur(k.gesamt)}</span>${a.score ? `<span class="chip">Score ${a.score.wert}</span>` : ''}
-      <span class="chip${a.fehlt.length ? ' denkmal' : ''}">${a.fehlt.length ? '≈ ' + a.fehlt.length + ' Angabe(n) für genaue Rechnung offen (siehe Analyse)' : '✓ genaue Berechnung'}</span></div>`;
+      <span class="chip${a.fehlt.length ? ' denkmal' : ''}">${a.fehlt.length ? a.fehlt.length + ' Angabe(n) für genaue Rechnung offen (siehe Analyse)' : 'Genaue Berechnung'}</span></div>`;
   }
 
   /* ---------- Tab: Analyse ---------- */
@@ -1923,7 +1983,7 @@ class App {
     const hatDarlehen = fin && fin.darlehen > 0;
     const score = sc ? `
       <div class="card"><div class="scorebox">
-        <div><div class="score ${sc.cls}">${sc.wert}</div><div class="sub" style="text-align:center">${sc.urteil}</div></div>
+        <div class="score-spalte"><div class="score ${sc.cls}" style="--wert:${sc.wert}"><span>${sc.wert}</span></div><div class="urteil">${sc.urteil}</div></div>
         <div class="bars">${sc.teile.map(t => `<div class="bar"><span>${t.n}</span><span class="spur"><i style="width:${Math.round(t.v * 100)}%"></i></span><b>Gew. ${t.w}</b></div>`).join('')}
           ${sc.ausgelassen.map(n => `<div class="bar"><span>${n}</span><span style="grid-column:2/-1">nicht bewertet</span></div>`).join('')}</div>
       </div><small class="fine">Die Gewichte werden auf die bewerteten Kriterien verteilt. Der Score ist eine eigene Faustformel der App und ersetzt weder Besichtigung noch Prüfung der Unterlagen.</small></div>`
@@ -1937,7 +1997,7 @@ class App {
       + this.kpi('Nettoertrag p. a.', Fmt.eur(k.noi), k.noi > 0 ? '' : 'bad', 'Miete − Bewirtschaftung')
       + this.kpi('Bewirtschaftung p. a.', Fmt.eur(k.bewirt), '', 'inkl. Mietausfall')
       + this.kpi('Nettokaufpreisfaktor', Fmt.num(k.nettoFaktor), '', 'Gesamtinvestition / Nettoertrag');
-    const ca = a.fehlt.length ? '≈ vereinfacht · ' : '';
+    const ca = a.fehlt.length ? 'vereinfacht, ' : '';
     const kpis3 = (cf && hatDarlehen)
       ? this.kpi('Cashflow / Monat', Fmt.eur(cf.proMonat), cf.vor >= 0 ? 'good' : 'bad', `vor Steuern, Ø ${cf.jahr}`)
         + this.kpi('Cashflow nach Steuern', Fmt.eur(cf.nachMonat), cf.nach >= 0 ? 'good' : 'warn', `${ca}Ø je Monat, Steuerjahr ${cf.jahr}`)
@@ -1950,7 +2010,7 @@ class App {
       <tr><td>Kaufpreis Wohnung / Haus</td><td>${Fmt.eur(o.kaufpreis)}</td></tr>
       ${k.kp > o.kaufpreis ? `<tr><td>Stellplätze (separat bepreist)</td><td>${Fmt.eur(k.kp - o.kaufpreis)}</td></tr>` : ''}
       <tr><td>Grunderwerbsteuer (${Fmt.pct(o.grest)})</td><td>${Fmt.eur(nk.grest)}</td></tr>
-      <tr><td>Notar und Grundbuch Kauf ${Rechner.notarGenau(o) ? '' : '(≈ ' + Fmt.pct(o.notar) + ')'}</td><td>${Fmt.eur(nk.notar)}</td></tr>
+      <tr><td>Notar und Grundbuch Kauf ${Rechner.notarGenau(o) ? '' : '(pauschal ' + Fmt.pct(o.notar) + ')'}</td><td>${Fmt.eur(nk.notar)}</td></tr>
       <tr><td>Notar und Grundbuch Grundschuld</td><td>${Fmt.eur(nk.grundschuld)}</td></tr>
       <tr><td>Sonstige Finanzierungskosten</td><td>${Fmt.eur(nk.finKosten)}</td></tr>
       <tr><td>Makler ${o.maklerEUR != null ? '' : '(' + Fmt.pct(o.makler) + ')'}</td><td>${Fmt.eur(nk.makler)}</td></tr>
@@ -1969,7 +2029,7 @@ class App {
     const abschnitt = t => `<h3 class="abschnitt">${t}</h3>`;
     const einnahmen = k.jkmStellplatz > 0
       ? `<div class="note">Jahreskaltmiete ${Fmt.eur(k.jkm)}: Wohnraum ${Fmt.eur(k.jkmWohnen)} + Stellplätze ${Fmt.eur(k.jkmStellplatz)}</div>` : '';
-    const pdf = `<details class="card"><summary>📄 Als PDF exportieren</summary><div class="row">
+    const pdf = `<details class="card"><summary>Als PDF exportieren</summary><div class="row">
       ${[['eingaben','Eingaben'],['ergebnisse','Ergebnisse'],['finanz','Finanzierung'],['plan','Tilgungsplan'],['besichtigung','Besichtigung']]
         .map(([id, t]) => `<label class="chk" style="flex:none;margin-right:8px"><input type="checkbox" data-pdf="${id}"${id === 'plan' ? '' : ' checked'}> ${t}</label>`).join('')}
       </div><button class="btn primary" data-action="pdf" style="margin-top:8px">PDF erstellen</button>
@@ -1989,14 +2049,14 @@ class App {
   }
   steuerKarte(o, a) {
     const t = Rechenwege.steuer(o, a);
-    return `<div class="card"><h2>Steuerberechnung ${a.cf.jahr} ${a.fehlt.length ? '(≈ teilweise vereinfacht)' : ''}</h2>${this.tabelle(t.ergebnis)}
+    return `<div class="card"><h2>Steuerberechnung ${a.cf.jahr} ${a.fehlt.length ? '(teilweise vereinfacht)' : ''}</h2>${this.tabelle(t.ergebnis)}
       <h2 style="margin-top:14px">Steuerwirkung</h2><div class="scroll">${this.tabelle(t.steuer, t.kopf)}</div>
       <small class="fine">${t.text}</small></div>`;
   }
   prognoseKarte(o, a) {
     const p = a.prognose;
     if (!p) return '<div class="card sub">Für die Prognose werden Kaufpreis und Miete benötigt.</div>';
-    const ca = a.fehlt.length ? '≈ vereinfacht · ' : '';
+    const ca = a.fehlt.length ? 'vereinfacht, ' : '';
     return `<div class="kpis">${this.kpi('Eigenkapitalrendite p. a. (IRR)', Fmt.pct(p.irr), ampel(p.irr, 7, 3), p.irr == null ? 'nicht berechenbar' : `${ca}${Fmt.num(p.jahre, 1)} Jahre, nach Steuern`)
       + this.kpi('Gesamtgewinn', Fmt.eur(p.gewinn), p.gewinn >= 0 ? 'good' : 'bad', ca + 'alle Zahlungen minus Eigenkapital')
       + this.kpi('Laufende Zahlungen', Fmt.eur(p.summeCf), '', 'Summe nach Steuern, ohne Verkaufserlös')}</div>
@@ -2010,7 +2070,7 @@ class App {
     const k = a.k; if (!(k.kp > 0)) return '';
     const fin = a.fin, cf = a.cf, ab = new Abschreibung(o, fin ? fin.kaufpreis : k.kp, fin ? fin.nk : k.nk);
     const grundlage = this.tabelle([['Anschaffungskosten Boden und Gebäude', Fmt.eur(ab.ak)],
-      [`Gebäudeanteil ${Fmt.pct(ab.quote * 100)}${ab.aufteilungGenau ? '' : ' (≈ pauschal)'}`, Fmt.eur(ab.basis)],
+      [`Gebäudeanteil ${Fmt.pct(ab.quote * 100)}${ab.aufteilungGenau ? '' : ' (pauschal)'}`, Fmt.eur(ab.basis)],
       ['Herstellungskosten aus Maßnahmen (alle Jahre)', Fmt.eur(ab.herstellung)], ['Denkmal-Maßnahmen (§ 7i)', Fmt.eur(ab.denkmalBasis)], ['Inventar (eigene Nutzungsdauer)', Fmt.eur(ab.inventar)]]);
     // Steuervorteil eines zusätzlichen Abzugs im ersten vollen Kalenderjahr
     const index = cf ? cf.jahr - Monat.jahr(Monat.uebergang(o)) : 0, rechner = new Steuer(o);
@@ -2024,13 +2084,13 @@ class App {
       return [`${Fmt.num(n, 0)} Jahre${n === o.rnd ? ' (Ihr Wert)' : ''}`, Fmt.pct(100 / n), Fmt.eur(jahresAfa), Fmt.eur(vorteil),
         vorteil > 0 && o.gutachtenKosten > 0 ? Fmt.num(o.gutachtenKosten / vorteil, 1) + ' J.' : '–'];
     }) : [];
-    const rnd = zeilen.length ? `<p class="sub">Gesetzlich: ${Fmt.pct(ab.satzRegel, 1)} = ${Fmt.eur(regel)} im Jahr ${cf.jahr}. Steuervorteil ${rechner.genau ? 'nach Tarif' : '≈ mit Grenzsteuersatz'} für ${cf.jahr}. Die Dauern sind Beispiele und keine Einschätzung deines Gebäudes. Amortisation ohne Steuerabzug der Gutachtenkosten.</p>
+    const rnd = zeilen.length ? `<p class="sub">Gesetzlich: ${Fmt.pct(ab.satzRegel, 1)} = ${Fmt.eur(regel)} im Jahr ${cf.jahr}. Steuervorteil ${rechner.genau ? 'nach Tarif' : 'näherungsweise mit Grenzsteuersatz'} für ${cf.jahr}. Die Dauern sind Beispiele und keine Einschätzung deines Gebäudes. Amortisation ohne Steuerabzug der Gutachtenkosten.</p>
       <div class="scroll">${this.tabelle(zeilen, ['Restnutzungsdauer', 'AfA-Satz', 'AfA / Jahr', 'Steuervorteil', 'Gutachten bezahlt nach'])}</div>`
       : '<p class="sub">Für den Vergleich werden Miete und Finanzierung benötigt bzw. keine Beispiel-Dauer bringt einen Vorteil.</p>';
     let denkmal = '';
     if (o.denkmal) {
       const d = ab.denkmalBasis, bezug = cf ? cf.r.ergebnis + cf.r.afaDenkmal : 0;
-      denkmal = '<h2 style="margin-top:16px">🏛️ Denkmal-AfA (§ 7i EStG)</h2>' + (d > 0 && cf ? this.tabelle(
+      denkmal = '<h2 style="margin-top:16px">Denkmal-AfA (§ 7i EStG)</h2>' + (d > 0 && cf ? this.tabelle(
         [['Jahre 1–8 (9 %)', Fmt.eur(d * .09), Fmt.eur(vorteilVon(bezug, d * .09))], ['Jahre 9–12 (7 %)', Fmt.eur(d * .07), Fmt.eur(vorteilVon(bezug, d * .07))]],
         ['Zeitraum', 'AfA / Jahr', `Steuervorteil (Verhältnisse ${cf.jahr})`])
         : '<p class="sub">Erfasse die Maßnahmen mit der Einordnung „Denkmal-Maßnahme (§ 7i)“.</p>')
@@ -2060,7 +2120,7 @@ class App {
           <div class="fld"><label>Termin<input type="date" data-k="besichtigungDatum" data-s="o" value="${esc(o.besichtigungDatum)}"></label></div>
           <div class="fld"><label>Ansprechpartner<input type="text" data-k="besichtigungKontakt" data-s="o" value="${esc(o.besichtigungKontakt)}"></label></div>
         </div>
-        <div class="row" style="margin-top:12px"><button class="btn" data-action="pdf-besichtigung">📄 Checkliste als PDF</button></div>
+        <div class="row" style="margin-top:12px"><button class="btn" data-action="pdf-besichtigung">Checkliste als PDF</button></div>
         <small class="fine">Unbeantwortete Fragen erhalten im PDF Schreiblinien. Die Angaben fließen nicht in den Score ein; kritische Punkte erscheinen als Hinweis in der Analyse. Welche Themen erscheinen, hängt von Objektart, Denkmalschutz und Stellplätzen ab.</small></div>`
       + Besichtigung.themen(o).map(g => `<details class="card" open><summary>${g.thema}</summary>${g.fragen.map(frage).join('')}</details>`).join('');
   }
@@ -2099,14 +2159,14 @@ class App {
       + this.kpi('Zinsen gesamt', Fmt.eur(p.gesamtZinsen), '', `Gesamtzahlung ${Fmt.eur(p.gesamtZinsen + p.gesamtTilgung + p.gesamtSonder)}`)
       + this.kpi('Restschuld nach Bindung', Fmt.eur(p.restNachBindung), '', `alle Darlehen, ${f.bindung} Jahre (Hauptdarlehen)`)
       + (cf ? this.kpi('Cashflow / Monat', Fmt.eur(cf.proMonat), cf.vor >= 0 ? 'good' : 'bad', `vor Steuern, Ø ${cf.jahr}`)
-            + this.kpi('Cashflow nach Steuern', Fmt.eur(cf.nachMonat), cf.nach >= 0 ? 'good' : 'warn', (a.fehlt.length ? '≈ vereinfacht · ' : '') + cf.jahr)
+            + this.kpi('Cashflow nach Steuern', Fmt.eur(cf.nachMonat), cf.nach >= 0 ? 'good' : 'warn', (a.fehlt.length ? 'vereinfacht, ' : '') + cf.jahr)
             + this.kpi('Eigenkapitalrendite', Fmt.pct(cf.ekRendite), ampel(cf.ekRendite, 5, 2), String(cf.jahr)) : '');
     const szen = Finanzierung.szenarien(fin).map(s => `<tr class="${s.d === 0 ? 'base' : ''}">
         <td>${Fmt.pct(s.zins2)}${s.d === 0 ? ' (Annahme)' : ''}</td><td>${s.plan.laufzeitText()}</td><td>${Fmt.eur(s.plan.gesamtZinsen)}</td>
         <td>${s.d === 0 ? '–' : (s.plan.gesamtZinsen - p.gesamtZinsen >= 0 ? '+' : '') + Fmt.eur(s.plan.gesamtZinsen - p.gesamtZinsen)}</td></tr>`).join('');
     const jahre = p.jahre.map(j => `<tr><td>${j.jahr}</td><td>${Fmt.eur(j.zinsen)}</td><td>${Fmt.eur(j.tilgung)}</td><td>${Fmt.eur(j.sonder)}</td><td>${Fmt.eur(j.rest)}</td></tr>`).join('');
     box.innerHTML = `
-      ${a.fehlt.length ? `<div class="note warn">≈ Steuerabhängige Werte sind teilweise vereinfacht (${a.fehlt.length} Angaben offen, Details im Tab „Analyse“).</div>` : ''}
+      ${a.fehlt.length ? `<div class="note warn">Steuerabhängige Werte sind teilweise vereinfacht (${a.fehlt.length} Angaben offen, Details im Tab „Analyse“).</div>` : ''}
       <div class="card"><h2>Ergebnis</h2>
         <p class="sub">Gesamtbedarf ${Fmt.eur(fin.bedarf)} (Kaufpreis ${Fmt.eur(fin.kaufpreis)} + Nebenkosten ${Fmt.eur(fin.nk.summe)} + beim Kauf finanzierte Sanierung ${Fmt.eur(fin.bedarf - fin.kaufpreis - fin.nk.summe)})</p>
         ${fin.teile.length > 1 ? this.tabelle(fin.teile.map(t => [esc(t.name), Fmt.eur(t.plan.p.darlehen), Fmt.eur(t.rate, 2), t.plan.laufzeitText()]), ['Darlehen', 'Betrag', 'Rate', 'Laufzeit']) : ''}
