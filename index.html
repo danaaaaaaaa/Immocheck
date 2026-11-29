@@ -172,6 +172,11 @@
   .fld.aus label,.fld.aus > small:not(.grund),.fld.aus .erkl{opacity:.45}
   .fld.aus input,.fld.aus select{background:var(--line);color:var(--muted);border-style:dashed;opacity:.75;cursor:not-allowed;-webkit-text-fill-color:var(--muted)}
   .fld small.grund{font-style:italic}
+  /* ---------- ETF-Diagramme ---------- */
+  .diagramm{display:block;width:100%;height:auto;margin-bottom:6px}
+  .legende{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;margin-bottom:6px}
+  .legende svg{vertical-align:middle}
+  .plus{color:var(--good)}.minus{color:var(--bad)}
   /* ---------- PDF-Bericht (nur im Druck sichtbar) ---------- */
   #druck{display:none}
   @media print{
@@ -192,6 +197,9 @@
     #druck ul{margin:4px 0;padding-left:16px}
     #druck td.txt{text-align:left}
     #druck svg{width:100%;height:auto;break-inside:avoid}
+    #druck .legende svg{width:20px;height:8px}
+    #druck .grafik{break-inside:avoid}
+    #druck .plus{color:#18794e}#druck .minus{color:#c4332f}
     #druck .breit table{font-size:7pt}
     #druck .linie{display:inline-block;width:100%;border-bottom:1px solid #999;height:15px}
   }
@@ -207,6 +215,7 @@
   <section id="view-eingabe" class="view"></section>
   <section id="view-analyse" class="view"></section>
   <section id="view-finanz" class="view"></section>
+  <section id="view-etf" class="view"></section>
   <section id="view-besichtigung" class="view"></section>
   <section id="view-backup" class="view"></section>
 </main>
@@ -215,6 +224,7 @@
   <button data-tab="eingabe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg>Eingabe</button>
   <button data-tab="analyse"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 16v-4M12.5 16V8M17 16v-6"/></svg>Analyse</button>
   <button data-tab="finanz"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6.5A7 7 0 1 0 17 17.5M4 10h9M4 14h8"/></svg>Finanzen</button>
+  <button data-tab="etf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>ETF</button>
   <button data-tab="besichtigung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20"/></svg>Besichtigung</button>
   <button data-tab="backup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 10.5L12 15l4.5-4.5M4 17v3h16v-3"/></svg>Backup</button>
 </nav>
@@ -449,7 +459,7 @@ class Immobilie {
             finKosten:0, weitere:[], start:Immobilie.startStandard(), steuersatz:35};
   }
   static standard() {
-    return {id:'', nutzung:'vermietung', eigenMiete:null, anlagezins:3, bonus2027:'geltend', name:'Neues Objekt', ort:'', bundesland:'NW', art:'Eigentumswohnung', baujahr:null, wohnflaeche:0,
+    return {id:'', nutzung:'vermietung', eigenMiete:null, bonus2027:'geltend', name:'Neues Objekt', ort:'', bundesland:'NW', art:'Eigentumswohnung', baujahr:null, wohnflaeche:0,
             zimmer:null, grundstueck:null, etage:'', lageMakro:3, lageMikro:3, zustand:3,
             energieklasse:'', heizung:'Gas', energiekennwert:null,
             exposeUrl:'', hausgeld:null, denkmal:false, denkmalKosten:0, rnd:null, gutachtenKosten:1500,
@@ -564,6 +574,7 @@ class Rechner {
 class Monat {
   static zahl(text) { const m = /^(\d{4})-(\d{2})/.exec(text || ''); return m ? Number(m[1]) * 12 + Number(m[2]) - 1 : null; }
   static jahr(z) { return Math.floor(z / 12); }
+  static iso(z) { return Monat.jahr(z) + '-' + String(z % 12 + 1).padStart(2, '0'); }     // Format der Monatsfelder
   static text(z) { return String(z % 12 + 1).padStart(2, '0') + '/' + Monat.jahr(z); }
   // Übergang von Nutzen und Lasten; ersatzweise Beginn der Rückzahlung
   static uebergang(o) { return Monat.zahl(o.uebergang) ?? Monat.zahl(o.finanz.start) ?? Monat.zahl(Immobilie.startStandard()); }
@@ -1093,16 +1104,12 @@ class Eigennutzung {
     }
   }
 
-  // Vermögensvorteil Kaufen gegenüber Mieten am Verkaufstag: alle Zahlungsunterschiede mit der Alternativrendite verzinst
-  static vorteil(p, zins) {
-    return p.fluss.reduce((a, f) => a + f.wert * Math.pow(1 + (zins || 0) / 100, p.dauer - f.t), 0);   // t, dauer: Jahre ab Beginn
-  }
-  // Wie ändert sich der Vergleich bei anderer Wertentwicklung?
-  static szenarien(o, k, fin) {
+  // Wie ändert sich Kaufen oder Mieten bei anderer Wertentwicklung? etf = Annahmen aus dem Tab „ETF“
+  static szenarien(o, k, fin, etf) {
     return [-2, -1, 0, 1, 2].map(d => {
-      const wertsteigerung = (o.wertsteigerung || 0) + d;
-      const p = Prognose.berechne(Object.assign({}, o, {wertsteigerung, verkaufspreis:null}), k, fin);
-      return {d, wertsteigerung, wert:p.wert, vorteil:Eigennutzung.vorteil(p, o.anlagezins), irr:p.irr};
+      const wertsteigerung = (o.wertsteigerung || 0) + d, objekt = Object.assign({}, o, {wertsteigerung, verkaufspreis:null});
+      const p = Prognose.berechne(objekt, k, fin);
+      return {d, wertsteigerung, wert:p.wert, vorteil:EtfVergleich.berechne(objekt, fin, p, etf).delta, irr:p.irr};
     });
   }
 
@@ -1120,7 +1127,7 @@ class Eigennutzung {
     'Steuer: Tarif 2026 für alle Jahre. Die Ermäßigungen sind durch deine Einkommensteuer begrenzt; nicht genutzte Beträge verfallen. Andere Handwerkerrechnungen, die den Höchstbetrag schon verbrauchen, kennt die App nicht.',
     '§ 35c setzt eine Bescheinigung des Fachunternehmens, die technischen Mindestanforderungen, Rechnung und Überweisung voraus. Kosten eines Energieberaters (50 %) rechnet die App nicht gesondert. § 35a verlangt ebenfalls Rechnung und Überweisung. Bei mehreren Maßnahmen nach § 35c aus verschiedenen Jahren wendet die App die Jahreshöchstbeträge je Förderstufe an; das ist nicht abschließend geprüft.',
     '§ 10f gilt nur für bescheinigte Maßnahmen und grundsätzlich für ein Objekt je Person (Ehegatten: zwei). Im Verkaufsjahr setzt die App den vollen Jahresbetrag an. Bitte steuerlich prüfen lassen.',
-    'Für Alternativanlage und Kaufen oder Mieten gilt derselbe Zinssatz für angelegte und nachzuschießende Beträge. Umzugskosten und Förderprogramme für den Kauf sind nicht enthalten.',
+    'Kaufen oder Mieten vergleicht mit einer ETF-Anlage nach den Annahmen im Tab „ETF“. Umzugskosten und Förderprogramme für den Kauf sind nicht enthalten.',
     'Darlehen: monatliche Verzinsung mit Zins/12. Maßgeblich ist der Tilgungsplan der Bank.',
     'Der Score ist eine Faustformel. Er ist nicht mit dem Score bei Vermietung vergleichbar.'
   ];
@@ -1137,21 +1144,22 @@ class Prognose {
     const m = wunsch ?? ue + Math.round((o.haltedauer || 10) * 12);
     return Math.min(ue + 480, Math.max(ue + 1, m));
   }
-  static berechne(o, k, fin) {
+  static berechne(o, k, fin, optionen = {}) {                 // ohneRendite: für Simulationen, spart Rechenzeit
     if (!fin || k.jkm <= 0) return null;
     const ende = Prognose.verkaufsmonat(o);
     const z = new Zeitrechnung(o, k, fin, ende, true), v = z.verkauf;
     const steuerVerkauf = z.jahre.reduce((a, r) => a + r.steuerVerkauf, 0);
     const erloes = v.wert - v.kosten - v.vfe - v.rest - steuerVerkauf;
+    const monate = new Map(z.fluss), verkaufNetto = v.wert - v.kosten - v.vfe - v.rest;   // für den ETF-Vergleich
     z.fluss.set(ende, (z.fluss.get(ende) || 0) + v.wert - v.kosten - v.vfe - v.rest);
     // Zahlungsreihe je Monat, Eigenkapital beim Übergang
     z.fluss.set(z.ue, (z.fluss.get(z.ue) || 0) - fin.einsatz);
     const fluss = [...z.fluss].map(([m, wert]) => ({t:(m - z.beginn) / 12, wert}));
     const gewinn = fluss.reduce((a, f) => a + f.wert, 0);
-    return {jahre:(ende - z.ue) / 12, dauer:(ende - z.beginn) / 12, abgelehnt:z.eigen ? z.eigen.abgelehnt : [], ende, reihe:z.jahre, verkauf:v, wert:v.wert, kosten:v.kosten, vfe:v.vfe, rest:v.rest,
+    return {monate, verkaufNetto, ue:z.ue, beginn:z.beginn, jahre:(ende - z.ue) / 12, dauer:(ende - z.beginn) / 12, abgelehnt:z.eigen ? z.eigen.abgelehnt : [], ende, reihe:z.jahre, verkauf:v, wert:v.wert, kosten:v.kosten, vfe:v.vfe, rest:v.rest,
             steuerVerkauf, erloes, summeCf: gewinn + fin.einsatz - erloes, einsatz:fin.einsatz, gewinn, fluss,
             verlustOffen:z.verlustOffen, restVerlust:z.restVerlust,
-            irr: fin.einsatz > 0 ? Prognose.irr(fluss) : null};
+            irr: fin.einsatz > 0 && !optionen.ohneRendite ? Prognose.irr(fluss) : null};
   }
   // Interner Zinsfuß p. a. aus datierten Zahlungen. Eine Steuernachzahlung nach dem Verkauf kann
   // mehrere rechnerische Lösungen erzeugen: gewählt wird die Lösung, die 0 % am nächsten liegt.
@@ -1170,6 +1178,241 @@ class Prognose {
     }
     return loesungen.length ? loesungen.sort((x, y) => Math.abs(x) - Math.abs(y))[0] * 100 : null;
   }
+}
+
+/* =====================================================================
+   ETF-ANLAGE: Annahmen, Steuer, Depot-Simulation und Vergleich
+   Steuer nach InvStG: Teilfreistellung (§ 20), Vorabpauschale (§ 18),
+   Anrechnung beim Verkauf (§ 19). Abgeltungsteuer nach § 32d EStG.
+   ===================================================================== */
+class Etf {
+  // Globale Annahmen: gelten für alle Objekte und den freien Rechner
+  static standard() {
+    const d = new Date();
+    return {modus:'zuzahlung', rendite:7, inflation:2, ter:.2, ordergebuehr:0, fondsart:'aktien', ertrag:'thes', ausschuettung:2,
+            basiszins:3.2, pauschbetrag:null,
+            startkapital:10000, sparrate:500, dynamik:0, startmonat:Monat.iso(d.getFullYear() * 12 + d.getMonth() + 1), jahre:15,
+            veranlagung:'einzel', kirchensteuer:'', zve:null,
+            schwankung:15, verteilung:'normal', renditeArt:'median', laeufe:5000, zielbetrag:null,
+            wertSchwankung:5, objektStreuung:12, zinsStreuung:1, korrelation:0};
+  }
+  static TEILFREI = {aktien:.30, misch:.15, sonstige:0};
+  // Angaben für die Steuer: beim Vergleich aus dem Objekt, im freien Rechner aus den ETF-Angaben
+  static person(quelle) {
+    return {zve:quelle.zve, zveSteigerung:quelle.zveSteigerung || 0, veranlagung:quelle.veranlagung, kirchensteuer:quelle.kirchensteuer,
+            kinder:quelle.kinder || 0, progression:quelle.progression || 0};
+  }
+  static pauschbetrag(a, person) { return a.pauschbetrag != null ? a.pauschbetrag : (person.veranlagung === 'zusammen' ? 2000 : 1000); }
+  // Steuer auf steuerpflichtige Kapitalerträge eines Jahres (nach Teilfreistellung und Pauschbetrag)
+  static steuer(e, person, jahrIndex) {
+    if (e <= 0) return 0;
+    const k = Number(person.kirchensteuer || 0) / 100;
+    const kest = e / (4 + k), abgeltung = kest * (1 + .055 + k);
+    if (person.zve == null) return abgeltung;
+    // Günstigerprüfung (§ 32d Abs. 6): persönlicher Tarif, falls niedriger
+    const basis = person.zve * Math.pow(1 + person.zveSteigerung / 100, jahrIndex);
+    return Math.max(0, Math.min(abgeltung, new Einkommensteuer(person).mitAenderung(basis, e).mehr));
+  }
+}
+
+// Ein Depot, Monat für Monat. beitraege: Map Monat -> Einzahlung. Am Ende wird alles verkauft.
+class EtfDepot {
+  // optionen (Monte-Carlo): faktor() = Kursfaktor je Monat; stellen/stand = Verkaufswert an Zwischenmonaten melden
+  static simuliere(a, person, beitraege, start, ende, optionen = {}) {
+    const tf = Etf.TEILFREI[a.fondsart] ?? 0, gebuehr = (a.ordergebuehr || 0) / 100;
+    const wachstum = Math.pow(Math.max(0, 1 + ((a.rendite || 0) - (a.ter || 0)) / 100), 1 / 12);
+    const faktor = optionen.faktor || (() => wachstum);
+    const frei = Etf.pauschbetrag(a, person);
+    let preis = 100, anteile = 0, anschaffung = 0, vorab = 0;           // vorab: angesetzte Vorabpauschalen (§ 19)
+    let startPreis = preis, gewichtet = 0, ausJeAnteil = 0;             // Werte des laufenden Kalenderjahres
+    let ertraege = 0, bezahlt = 0, steuern = 0, vorabSteuer = 0, eingezahlt = 0, jahr = Monat.jahr(start);
+
+    // Ertrag dem Steuerjahr zurechnen; Ergebnis = zusätzlich fällige (oder erstattete) Steuer
+    const verbuche = ertrag => {
+      ertraege += ertrag * (1 - tf);
+      const soll = Etf.steuer(ertraege - frei, person, jahr - Monat.jahr(start));
+      const jetzt = soll - bezahlt; bezahlt = soll; steuern += jetzt;
+      return jetzt;
+    };
+    // Kauf; monat0 = Monat im Kalenderjahr (0 = Januar) für die Zwölftelung der Vorabpauschale
+    const kaufe = (betrag, anschaffungswert, monat0) => {
+      if (!(betrag > 0) || !(preis > 0)) return;
+      const neu = betrag / preis;
+      anteile += neu; anschaffung += anschaffungswert; gewichtet += neu * (12 - monat0) / 12;
+    };
+    // Verkauf zum aktuellen Kurs, ohne das Depot zu verändern; Verlust mindert Steuer desselben Jahres
+    const verkauf = () => {
+      const brutto = anteile * preis, erloes = brutto * (1 - gebuehr);
+      const rest = ertraege + (erloes - anschaffung - vorab) * (1 - tf);
+      const steuer = Etf.steuer(rest - frei, person, jahr - Monat.jahr(start)) - bezahlt;
+      return {brutto, netto:erloes - steuer, steuer, verlustOffen:Math.max(0, -rest)};
+    };
+    for (let m = start; m <= ende; m++) {
+      if (m > start && m % 12 === 0) {                                   // Jahreswechsel: Vorabpauschale des Vorjahres
+        const basisertrag = Math.min(startPreis * .7 * Math.max(0, a.basiszins || 0) / 100, Math.max(0, preis - startPreis + ausJeAnteil));
+        const pauschale = Math.max(0, basisertrag - ausJeAnteil) * gewichtet;
+        jahr = Monat.jahr(m); ertraege = 0; bezahlt = 0;
+        vorab += pauschale;
+        const faellig = verbuche(pauschale);
+        vorabSteuer += faellig;
+        if (faellig > 0 && anteile * preis > 0) {                        // Steuer durch Anteilsverkauf bezahlen
+          const quote = Math.min(1, faellig / (anteile * preis));
+          anteile *= 1 - quote; anschaffung *= 1 - quote; vorab *= 1 - quote;
+        }
+        startPreis = preis; gewichtet = anteile; ausJeAnteil = 0;
+      }
+      if (optionen.stand && m < ende && optionen.stellen.has(m)) optionen.stand(m, verkauf().netto);
+      const beitrag = beitraege.get(m) || 0;
+      if (beitrag > 0) { eingezahlt += beitrag; kaufe(beitrag * (1 - gebuehr), beitrag, m % 12); }
+      if (m === ende) break;
+      preis *= faktor();
+      if (a.ertrag === 'aus' && m % 12 === 11 && anteile > 0) {          // Ausschüttung im Dezember, netto wieder angelegt
+        ausJeAnteil = Math.min(preis, startPreis * (a.ausschuettung || 0) / 100);
+        const summe = ausJeAnteil * anteile;
+        preis -= ausJeAnteil;
+        const netto = summe - verbuche(summe);
+        kaufe(netto * (1 - gebuehr), netto, 11);
+      }
+    }
+    const v = verkauf();
+    return {eingezahlt, brutto:v.brutto, netto:v.netto, steuern:steuern + v.steuer, vorabSteuer, verkaufSteuer:v.steuer, verlustOffen:v.verlustOffen};
+  }
+}
+
+// Gemeinsame Auswertung einer Zahlungsreihe
+class EtfAuswertung {
+  // Gewinn in heutiger Kaufkraft: Endwert und jede Einzahlung auf den Beginn abgezinst
+  static real(endwert, zahlungen, start, ende, inflation) {
+    const q = m => Math.pow(1 + (inflation || 0) / 100, (m - start) / 12);
+    let eingezahlt = 0;
+    for (const [m, v] of zahlungen) eingezahlt += v / q(m);
+    return {endwert:endwert / q(ende), gewinn:endwert / q(ende) - eingezahlt};
+  }
+  static rendite(zahlungen, endwert, start, ende) {
+    const fluss = [...zahlungen].map(([m, v]) => ({t:(m - start) / 12, wert:-v}));
+    fluss.push({t:(ende - start) / 12, wert:endwert});
+    return Prognose.irr(fluss);
+  }
+}
+
+// Freier ETF-Rechner: Startkapital und Sparrate, unabhängig von Objekten
+class EtfRechner {
+  static beitraege(a, start, ende) {
+    const b = new Map();
+    for (let m = start; m < ende; m++) {
+      const rate = (a.sparrate || 0) * Math.pow(1 + (a.dynamik || 0) / 100, Math.floor((m - start) / 12));
+      const betrag = rate + (m === start ? (a.startkapital || 0) : 0);
+      if (betrag > 0) b.set(m, betrag);
+    }
+    return b;
+  }
+  static lauf(a, jahre) {
+    const start = Monat.zahl(a.startmonat) ?? Monat.zahl(Etf.standard().startmonat);
+    const ende = start + Math.max(1, Math.min(720, Math.round(jahre * 12)));
+    const person = Etf.person(a), beitraege = EtfRechner.beitraege(a, start, ende);
+    const r = EtfDepot.simuliere(a, person, beitraege, start, ende);
+    return Object.assign(r, {start, ende, jahre:(ende - start) / 12, gewinn:r.netto - r.eingezahlt,
+      real:EtfAuswertung.real(r.netto, beitraege, start, ende, a.inflation),
+      rendite:EtfAuswertung.rendite(beitraege, r.netto, start, ende)});
+  }
+  // Werte nach jedem vollen Jahr, jeweils bei Verkauf zu diesem Zeitpunkt
+  static verlauf(a) {
+    const n = Math.max(1, Math.min(60, a.jahre || 1)), punkte = [];
+    for (let j = 1; j < n; j++) punkte.push(j);
+    punkte.push(n);
+    return punkte.map(j => EtfRechner.lauf(a, j));
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Vergleich Immobilie gegen ETF. Beide Seiten zahlen dasselbe aus eigener
+   Tasche ein. Was die Immobilie davon nicht braucht, wird auf ihrer Seite
+   ebenfalls im ETF angelegt.
+     zuzahlung: Eigenkapital + monatlicher Fehlbetrag der Immobilie
+     rate:      Eigenkapital + volle Kreditrate (mindestens der Fehlbetrag)
+     ek:        nur das Eigenkapital; Monatsbeträge bleiben unverzinst
+   --------------------------------------------------------------------- */
+class EtfVergleich {
+  // optionen: faktoren() liefert je Depot denselben Kursverlauf; ohneRendite spart Rechenzeit
+  static berechne(o, fin, p, a, optionen = {}) {
+    if (!p || !fin || !(fin.einsatz >= 0)) return null;
+    const person = Etf.person(o), ende = p.ende;
+    const start = Math.min(p.beginn, p.ue), eigen = new Map(), anlage = new Map(), kapital = new Map([[p.ue, fin.einsatz]]);
+    const addiere = (map, m, v) => { if (v > 0) map.set(m, (map.get(m) || 0) + v); };
+    let nachlauf = 0, bar = 0, zuzahlungen = 0, rueckfluesse = 0;
+    addiere(eigen, p.ue, fin.einsatz);
+    for (let m = start; m <= ende; m++) {
+      const saldo = m < ende ? (p.monate.get(m) || 0) : 0;              // Zahlung der Immobilie: minus = zuzahlen
+      const d = m < ende ? fin.plan.monatswerte[m - fin.plan.start] : null;
+      const rate = d ? d.zinsen + d.tilgung + d.sonder : 0;
+      const beitrag = Math.max(a.modus === 'rate' ? rate : 0, -saldo, 0), rest = beitrag + saldo;
+      addiere(eigen, m, beitrag);
+      zuzahlungen += Math.max(0, -saldo); rueckfluesse += Math.max(0, saldo);
+      if (a.modus === 'ek') bar += rest; else addiere(anlage, m, rest);
+    }
+    // Zahlungen nach dem Verkauf (z. B. Steuer auf den Verkauf) zählen mit ihrem Betrag
+    for (const [m, v] of p.monate) if (m >= ende) nachlauf += v;
+    const eingezahlt = [...eigen.values()].reduce((s, v) => s + v, 0);
+    const etfEin = a.modus === 'ek' ? kapital : eigen;
+    const depot = beitraege => EtfDepot.simuliere(a, person, beitraege, start, ende,
+      optionen.faktoren ? {faktor:optionen.faktoren()} : {});
+    const etf = depot(etfEin);
+    const etfBar = eingezahlt - etf.eingezahlt;                          // nur bei 'ek': unverzinstes Geld
+    const neben = depot(anlage);
+    const immoEnde = p.verkaufNetto + nachlauf + neben.netto + bar;
+    const etfEnde = etf.netto + etfBar;
+    const seite = (endwert, extra) => Object.assign({endwert, gewinn:endwert - eingezahlt,
+      real:EtfAuswertung.real(endwert, eigen, start, ende, a.inflation),
+      rendite:optionen.ohneRendite ? null : EtfAuswertung.rendite(eigen, endwert, start, ende)}, extra);
+    return {start, ende, jahre:(ende - p.ue) / 12, eingezahlt, einsatz:fin.einsatz, zuzahlungen, rueckfluesse,
+      monatlich:eingezahlt - fin.einsatz, verkaufNetto:p.verkaufNetto + nachlauf, neben, bar,
+      immo:seite(immoEnde, {}), etf:seite(etfEnde, {depot:etf, bar:etfBar}), delta:immoEnde - etfEnde};
+  }
+  // Vergleich für einen anderen Verkaufszeitpunkt oder andere Annahmen des Objekts
+  static fuer(o, k, fin, a, aenderung) {
+    const objekt = Object.assign({}, o, aenderung);
+    return EtfVergleich.berechne(objekt, fin, Prognose.berechne(objekt, k, fin), a);
+  }
+  // Stand je Jahr: Was bliebe, wenn zu diesem Zeitpunkt alles verkauft würde?
+  static verlauf(o, k, fin, a, p) {
+    const monate = [];
+    for (let m = p.ue + 12; m < p.ende; m += 12) monate.push(m);
+    monate.push(p.ende);
+    return monate.map(m => EtfVergleich.fuer(o, k, fin, a,
+      m === p.ende ? {} : {verkaufDatum:Monat.iso(m), verkaufspreis:null}));
+  }
+  // ETF-Rendite, bei der beide Wege gleich viel bringen (Suche zwischen -10 % und 30 %)
+  static gleichstand(o, fin, p, a) {
+    const delta = r => EtfVergleich.berechne(o, fin, p, Object.assign({}, a, {rendite:r})).delta;
+    let u = -10, h = 30, du = delta(u);
+    if (du * delta(h) > 0) return null;
+    for (let i = 0; i < 40; i++) { const m = (u + h) / 2, dm = delta(m); if (du * dm <= 0) h = m; else { u = m; du = dm; } }
+    return (u + h) / 2;
+  }
+  // Vorsprung der Immobilie bei anderer ETF-Rendite (Spalten) und Wertentwicklung (Zeilen)
+  static matrix(o, k, fin, a) {
+    const renditen = [-4, -2, 0, 2].map(d => (a.rendite || 0) + d);
+    const zeilen = [-2, -1, 0, 1, 2].map(d => {
+      const wertsteigerung = (o.wertsteigerung || 0) + d;
+      const p = Prognose.berechne(Object.assign({}, o, {wertsteigerung, verkaufspreis:null}), k, fin);
+      return {d, wertsteigerung, werte:renditen.map(rendite => EtfVergleich.berechne(o, fin, p, Object.assign({}, a, {rendite})).delta)};
+    });
+    return {renditen, zeilen};
+  }
+  // Welche Angaben fehlen oder was ist vereinfacht?
+  static offen(o) {
+    const t = [];
+    if (o.zve == null) t.push('Ohne zu versteuerndes Einkommen entfällt die Günstigerprüfung, und die Immobiliensteuer rechnet mit dem pauschalen Satz.');
+    if (o.kirchensteuer == null || o.kirchensteuer === '') t.push('Kirchensteuer nicht gewählt: Es wird ohne Kirchensteuer gerechnet.');
+    return t;
+  }
+  static ANNAHMEN = [
+    'Die ETF-Rendite ist ein gleichmäßiger Jahreswert. In Wirklichkeit schwanken Kurse stark; ein Verkauf in einem schlechten Jahr bringt deutlich weniger. Auch Wert und Miete der Immobilie sind Annahmen.',
+    'Die Risiken sind verschieden: Die Immobilie ist meist stark mit Kredit finanziert und ein Einzelobjekt, ein breiter ETF ist gestreut und kurzfristig verkaufbar. Dein Zeitaufwand ist nicht bewertet.',
+    'ETF-Steuer: heutige Regeln und der eingegebene Basiszins für alle Jahre. Die Steuer auf die Vorabpauschale wird durch Anteilsverkauf bezahlt; der dabei entstehende kleine Gewinn wird nicht gesondert versteuert.',
+    'Der Sparerpauschbetrag steht jedem Depot vollständig zur Verfügung, soweit du ihn so einträgst. Verlustvorträge über Jahre und ausländische Quellensteuer sind nicht berücksichtigt.',
+    'Die Rendite gilt für ein durchgehend bespartes Depot. Käufe und Ausschüttungen werden monatlich beziehungsweise im Dezember gebucht.'
+  ];
 }
 
 /* =====================================================================
@@ -1547,7 +1790,6 @@ const FELDER_OBJEKT = [
     {k:'steuerMonate', l:'Steuerzahlung / Erstattung: Monate nach Jahresende', u:'Monate', t:'number', step:1, r:true, i:'Zeitpunkt in der IRR-Rechnung. Bei angepassten Vorauszahlungen oder Lohnsteuerfreibetrag 0 eintragen.'}]},
   {gruppe:'Mietplan (vertraglich feste Mietstufen)', liste:'mietplan', felder:[]},
   {gruppe:'Verkauf und Prognose', felder:[
-    {k:'anlagezins', nurSelbst:true, l:'Alternativanlage: Rendite nach Steuern', u:'% p. a.', t:'number', r:true, h:'Annahme für den Vergleich mit Mieten', i:'So würde sich dein Geld entwickeln, wenn du mietest und es anlegst. Bestimmt den Vorteil Kaufen.'},
     {k:'marktpreis', l:'Marktpreis in der Lage', u:'€/m²', t:'number', opt:true, r:true, i:'Nur für den Preisvergleich (Abweichung des Kaufpreises/m²) und die Hinweise. Keine Wirkung auf den Score.'},
     {k:'wertsteigerung', l:'Wertsteigerung p. a.', u:'%', t:'number', r:true, h:'vorsichtig ansetzen', i:'Bestimmt den Immobilienwert und das Nettovermögen im Restschulddiagramm sowie Verkaufswert, Gewinn und IRR in der Prognose.'},
     {k:'mietsteigerung', l:'Mietsteigerung p. a.', u:'%', t:'number', r:true, h:'ohne Mietplan, bzw. nach dessen letzter Stufe', i:'Jährlich ab Übergang, in Cashflow-Jahr, Prognose und IRR.'},
@@ -1652,6 +1894,62 @@ const LISTEN = {
       {k:'tilgungsfrei', l:'Tilgungsfreie Anlaufzeit', u:'Monate', t:'number', r:true, i:'Nur Zinsen in dieser Zeit.'},
       {k:'start', l:'Beginn der Raten', t:'month', r:true, i:'Erster Ratenmonat.'}]}
 };
+
+// ===== ETF-Anlage (gilt für alle Objekte; data-s="e") =====
+const FELDER_ETF_VERGLEICH = [
+  {k:'modus', l:'Was wird alternativ in ETFs angelegt?', t:'select', r:true, voll:true, o:[
+    ['zuzahlung','Eigenkapital + monatliche Zuzahlungen (empfohlen)','Angelegt wird, was die Immobilie dich wirklich kostet: das Eigenkapital und jeder monatliche Fehlbetrag nach Rate, Kosten, Miete und Steuer.'],
+    ['rate','Eigenkapital + volle Kreditrate','Der ETF erhält jeden Monat die ganze Rate. Auf der Immobilienseite wird der übrige Teil (z. B. aus der Miete) genauso angelegt.'],
+    ['ek','Nur Eigenkapital','Monatliche Zuzahlungen und Überschüsse bleiben auf beiden Seiten unverzinst.']],
+    i:'Beide Wege zahlen immer gleich viel aus eigener Tasche ein. Wirkt auf den ETF-Vergleich und bei Selbstnutzung auf „Vorteil Kaufen“.'}
+];
+const FELDER_ETF_ANNAHMEN = [
+  {k:'rendite', l:'Zielrendite ETF vor Inflation', u:'% p. a.', t:'number', r:true, h:'Annahme, vor Kosten und Steuern', i:'Erwartete jährliche Rendite einschließlich Ausschüttungen, ohne Abzug der Inflation.'},
+  {k:'inflation', l:'Inflation', u:'% p. a.', t:'number', r:true, h:'für Werte in heutiger Kaufkraft', i:'Ändert die nominalen Ergebnisse nicht.'},
+  {k:'ter', l:'Laufende Fondskosten (TER)', u:'% p. a.', t:'number', r:true, i:'Wird von der Rendite abgezogen. Ist deine Rendite schon nach Kosten, 0 eintragen.'},
+  {k:'ordergebuehr', l:'Ordergebühr und Spread', u:'% je Kauf und Verkauf', t:'number', r:true, i:'Mindert jede Anlage und den Verkaufserlös.'},
+  {k:'fondsart', l:'Fondsart (Teilfreistellung)', t:'select', r:true, o:[
+    ['aktien','Aktienfonds (30 % steuerfrei)','Mehr als 50 % Aktien, z. B. ein Welt-Aktien-ETF.'],
+    ['misch','Mischfonds (15 % steuerfrei)','Mindestens 25 % Aktien.'],
+    ['sonstige','Sonstiger Fonds (0 %)','Z. B. reiner Anleihen-ETF. Immobilienfonds rechnet die App nicht.']], i:'§ 20 InvStG.'},
+  {k:'ertrag', l:'Ertragsverwendung', t:'select', r:true, o:[
+    ['thes','Thesaurierend','Erträge bleiben im Fonds. Jährlich kann eine Vorabpauschale anfallen.'],
+    ['aus','Ausschüttend, netto wieder angelegt','Ausschüttungen werden besteuert und wieder angelegt.']], i:'Wirkt auf den Zeitpunkt der Steuer.'},
+  {k:'ausschuettung', l:'Ausschüttungsrendite', u:'% p. a.', t:'number', r:true, zeige:a => a.ertrag === 'aus', h:'Teil der Zielrendite', i:'Bezogen auf den Kurs zu Jahresbeginn.'},
+  {k:'basiszins', l:'Basiszins für die Vorabpauschale', u:'%', t:'number', r:true, h:'2026: 3,20 %', i:'Er wird jedes Jahr neu festgelegt. Für künftige Jahre ist der Wert eine Annahme.'},
+  {k:'pauschbetrag', l:'Freier Sparerpauschbetrag', u:'€ / Jahr', t:'number', opt:true, r:true, h:'leer = 1.000 €, zusammen 2.000 €', i:'Nur der Teil, den andere Kapitalerträge nicht verbrauchen. Ist er schon ausgeschöpft, 0 eintragen.'}
+];
+const FELDER_ETF_RECHNER = [
+  {k:'startkapital', l:'Startkapital', u:'€', t:'number', r:true, i:'Einmalige Anlage zu Beginn.'},
+  {k:'sparrate', l:'Monatliche Sparrate', u:'€', t:'number', r:true, i:'Wird jeden Monat zu Monatsbeginn angelegt.'},
+  {k:'dynamik', l:'Jährliche Erhöhung der Sparrate', u:'%', t:'number', r:true, i:'Erhöht die Rate jeweils nach zwölf Monaten.'},
+  {k:'startmonat', l:'Beginn', t:'month', r:true, i:'Wichtig für Kalenderjahre und Vorabpauschale.'},
+  {k:'jahre', l:'Anlagedauer', u:'Jahre', t:'number', r:true, h:'höchstens 60', i:'Am Ende wird das Depot vollständig verkauft.'}
+];
+const FELDER_ETF_MC = [
+  {k:'schwankung', l:'Schwankung (Standardabweichung)', u:'% p. a.', t:'number', r:true, h:'Annahme; MSCI World in EUR: 13,4 % über 10 Jahre (Stand 10/2026)', i:'Wie stark die Jahresrenditen um den typischen Wert streuen. Breite Aktienfonds liegen höher als Mischfonds, einzelne Branchen oder Aktien oft deutlich höher. 0 ergibt die feste Rechnung.'},
+  {k:'renditeArt', l:'Die Zielrendite ist', t:'select', r:true, o:[
+    ['median','typische Wachstumsrate (Median)','Der mittlere Lauf wächst vor Steuern mit der Zielrendite abzüglich Fondskosten. So passt eine historische Rendite pro Jahr über lange Zeiträume.'],
+    ['mittel','Mittelwert der Jahresrenditen','Der typische Lauf liegt darunter, grob um die halbe quadrierte Schwankung (bei 15 % rund 1,1 Prozentpunkte).']],
+    i:'Wirkt nur auf die Simulation. Beide Angaben sind verbreitet und führen zu deutlich verschiedenen Ergebnissen.'},
+  {k:'verteilung', l:'Verteilung der Monatsrenditen', t:'select', r:true, o:[
+    ['normal','Normalverteilt','Übliches Grundmodell. Sehr starke Monate kommen kaum vor.'],
+    ['extrem','Häufigere Extremmonate','Gleiche Streuung, aber öfter sehr starke Einbrüche und Sprünge.']], i:'Wirkt nur auf die Simulation.'},
+  {k:'laeufe', l:'Anzahl der Läufe', t:'select', num:true, r:true, o:[[1000,'1.000','Schnell, Randwerte ungenauer.'],[5000,'5.000','Guter Standard.'],[20000,'20.000','Genauer, dauert etwas länger.']], i:'Mehr Läufe verringern den Zufallsfehler, nicht die Unsicherheit der Annahmen.'},
+  {k:'zielbetrag', l:'Zielvermögen nach Steuern', u:'€', t:'number', opt:true, r:true, h:'optional', i:'Zeigt, in wie vielen Läufen dieser Betrag am Ende erreicht wird.'}
+];
+// Zusätzlich für den Vergleich mit einer Immobilie
+const FELDER_ETF_MC_IMMO = [
+  {k:'wertSchwankung', l:'Immobilie: Schwankung der Marktentwicklung', u:'% p. a.', t:'number', r:true, h:'eigene Annahme', i:'Streuung der jährlichen Preisentwicklung um deine Wertsteigerung. Wächst mit der Haltedauer. Preisindizes glätten Schwankungen vermutlich; einen belegten Wert für deine Lage kennt die App nicht.'},
+  {k:'objektStreuung', l:'Immobilie: Abweichung des einzelnen Objekts', u:'%', t:'number', r:true, h:'einmalig beim Verkauf; Annahme', i:'Wie stark dein Verkaufspreis unabhängig vom Markt abweichen kann (Zustand, Lage, Käufer, Zeitpunkt). Eine US-Studie zu Häusern in Kalifornien (Verkäufe 2001–2012) fand grob 11 bis 18 %, weitgehend unabhängig von der Haltedauer. Auf deutsche Wohnungen ist das nur eingeschränkt übertragbar.'},
+  {k:'zinsStreuung', l:'Anschlusszins: Streuung', u:'Prozentpunkte', t:'number', r:true, h:'eigene Annahme', i:'Beispiel: Bei 4,5 % Anschlusszins und Streuung 1 liegen etwa zwei Drittel der Läufe zwischen 3,5 und 5,5 %. 0 = fester Zins.'},
+  {k:'korrelation', l:'Gleichlauf von ETF und Immobilienmarkt', u:'−1 bis 1', t:'number', r:true, h:'0 = unabhängig; Annahme', i:'Korrelation der jährlichen Marktentwicklung mit dem ETF im selben Zeitraum. Positiv: gute und schlechte Jahre fallen eher zusammen.'}
+];
+const FELDER_ETF_PERSON = [
+  {k:'veranlagung', l:'Veranlagung', t:'select', r:true, o:[['einzel','Einzelveranlagung','Pauschbetrag 1.000 €.'],['zusammen','Zusammenveranlagung','Pauschbetrag 2.000 €.']], i:'Nur für den freien Rechner. Beim Vergleich gelten die Angaben des Objekts.'},
+  {k:'kirchensteuer', l:'Kirchensteuer', t:'select', r:true, o:[['','Keine','Ohne Kirchensteuer.'],['8','8 % (Bayern, Baden-Württemberg)','Mindert die Abgeltungsteuer nach der Formel in § 32d.'],['9','9 % (übrige Länder)','Mindert die Abgeltungsteuer nach der Formel in § 32d.']], i:'Nur für den freien Rechner.'},
+  {k:'zve', l:'Zu versteuerndes Einkommen', u:'€ / Jahr', t:'number', opt:true, r:true, h:'nur für die Günstigerprüfung; leer = nur Abgeltungsteuer', i:'Liegt dein Steuersatz unter 25 %, kann die Besteuerung nach Tarif günstiger sein.'}
+];
 
 /* =====================================================================
    BESICHTIGUNG: Fragenkatalog [Kennung, Frage, Worauf achten]
@@ -1881,7 +2179,7 @@ class Rechenwege {
    ANSICHT SELBSTNUTZUNG: Analyse-Seite und PDF-Abschnitte
    ===================================================================== */
 class EigennutzungAnsicht {
-  constructor(app, o, a) { this.app = app; this.o = o; this.a = a; }
+  constructor(app, o, a, etf) { this.app = app; this.o = o; this.a = a; this.etf = etf; }
   kpi(...x) { return this.app.kpi(...x); }
 
   // Rechnungen als Zeilen, damit Bildschirm und PDF dieselben Werte zeigen
@@ -1906,7 +2204,7 @@ class EigennutzungAnsicht {
   }
   static get STEUER_KOPF() { return ['Jahr', '§ 35a Ermäßigung', '§ 35c Ermäßigung', '§ 10f Abzug', 'Steuer­vorteil', 'ungenutzte Ermäßigung']; }
   vergleich() {
-    return Eigennutzung.szenarien(this.o, this.a.k, this.a.fin)
+    return Eigennutzung.szenarien(this.o, this.a.k, this.a.fin, this.etf)
       .map(s => [`${Fmt.pct(s.wertsteigerung, 1)}${s.d === 0 ? ' (Annahme)' : ''}`, Fmt.eur(s.wert), Fmt.eur(s.vorteil), Fmt.pct(s.irr)]);
   }
   static get VERGLEICH_KOPF() { return ['Wertentwicklung p. a.', 'Verkaufswert', 'Vorteil Kaufen', 'Rendite ggü. Mieten']; }
@@ -1924,12 +2222,12 @@ class EigennutzungAnsicht {
   prognose() {
     const p = this.a.prognose, o = this.o;
     if (!p) return '<div class="card sub">Für den Vergleich werden Kaufpreis und ersparte Miete benötigt.</div>';
-    const vorteil = Eigennutzung.vorteil(p, o.anlagezins);
-    return `<div class="kpis">${this.kpi('Vorteil Kaufen beim Verkauf', Fmt.eur(vorteil), vorteil >= 0 ? 'good' : 'bad', `gegenüber Mieten, Alternativanlage ${Fmt.pct(o.anlagezins, 1)}`)
-        + this.kpi('Eigenkapitalrendite ggü. Mieten', Fmt.pct(p.irr), p.irr == null ? '' : (p.irr >= o.anlagezins ? 'good' : 'warn'), p.irr == null ? 'nicht berechenbar' : `${Fmt.num(p.jahre, 1)} Jahre, p. a.`)
+    const v = EtfVergleich.berechne(o, this.a.fin, p, this.etf), vorteil = v.delta, etfText = `ETF ${Fmt.pct(this.etf.rendite, 1)} vor Inflation`;
+    return `<div class="kpis">${this.kpi('Vorteil Kaufen beim Verkauf', Fmt.eur(vorteil), vorteil >= 0 ? 'good' : 'bad', `gegenüber Mieten mit Anlage in ${etfText}`)
+        + this.kpi('Eigenkapitalrendite ggü. Mieten', Fmt.pct(p.irr), p.irr == null ? '' : (p.irr >= v.etf.rendite ? 'good' : 'warn'), p.irr == null ? 'nicht berechenbar' : `${Fmt.num(p.jahre, 1)} Jahre, p. a.`)
         + this.kpi('Nettoerlös beim Verkauf', Fmt.eur(p.erloes), '', 'nach Restschuld und Kosten')}</div>
       <div class="card"><h2>Kaufen oder Mieten</h2><div class="scroll">${this.app.tabelle(this.vergleich(), EigennutzungAnsicht.VERGLEICH_KOPF)}</div>
-        <small class="fine">Vorteil Kaufen: So viel mehr (oder weniger) Vermögen hast du am Verkaufstag, als wenn du mietest und Eigenkapital sowie Kostenunterschiede zur Alternativrendite anlegst. Die Rendite ist wenig aussagekräftig, wenn sich Zuzahlungen und Rückflüsse abwechseln oder später viel nachgezahlt wird. Dann zählt der Vorteil Kaufen.${o.verkaufspreis != null ? ' Die Tabelle rechnet mit der Wertentwicklung statt mit deinem festen Verkaufspreis.' : ''}</small></div>
+        <small class="fine">Vorteil Kaufen: So viel mehr (oder weniger) Vermögen hast du am Verkaufstag, als wenn du mietest und anlegst. Es gelten die Annahmen und die gewählte Variante im Tab „ETF“, mit ETF-Steuern. Die Rendite ist wenig aussagekräftig, wenn sich Zuzahlungen und Rückflüsse abwechseln oder später viel nachgezahlt wird. Dann zählt der Vorteil Kaufen.${o.verkaufspreis != null ? ' Die Tabelle rechnet mit der Wertentwicklung statt mit deinem festen Verkaufspreis.' : ''}</small></div>
       <div class="card"><h2>Verkauf ${Monat.text(p.ende)}</h2>${this.app.tabelle(Rechenwege.verkauf(p))}
         <details><summary class="sub">Rechnung je Kalenderjahr anzeigen</summary><div class="scroll">${this.app.tabelle(this.jahre(), EigennutzungAnsicht.JAHRE_KOPF)}</div></details></div>`;
   }
@@ -1946,7 +2244,7 @@ class EigennutzungAnsicht {
     return t.kopf + t.genau + t.pdf + t.score
       + abschnitt('Kaufpreis') + `<div class="kpis">${kennzahlen}</div>`
       + abschnitt('Wohnkosten im Vergleich zur Miete') + wohnen
-      + abschnitt('Kaufen oder Mieten') + this.prognose()
+      + abschnitt('Kaufen oder Mieten') + this.prognose() + t.etf
       + abschnitt('Kosten und Steuer') + t.kosten + this.steuerKarte()
       + abschnitt('Prüfen') + t.hinweise + t.check
       + '<small class="fine">Modellrechnung ohne Gewähr, keine Anlage-, Steuer- oder Rechtsberatung.</small>';
@@ -1957,7 +2255,7 @@ class EigennutzungAnsicht {
     const erg = [['Gesamtkaufpreis', Fmt.eur(k.kp)], ['Kaufnebenkosten', Fmt.eur(k.nk.summe)], ['Sanierung', Fmt.eur(o.sanierung)], ['Gesamtinvestition', Fmt.eur(k.gesamt)],
       ['Ersparte Jahreskaltmiete', Fmt.eur(k.jkm)], ['Kaufpreisfaktor', Fmt.num(k.faktor)], ['Kaufpreis / m² (ohne separate Stellplätze)', Fmt.eur(k.kpQm)]];
     if (p) erg.push([`Verkaufswert ${Monat.text(p.ende)}`, Fmt.eur(p.wert)], ['Nettoerlös aus Verkauf', Fmt.eur(p.erloes)],
-      [`Vorteil Kaufen (Alternativanlage ${Fmt.pct(o.anlagezins, 1)})`, Fmt.eur(Eigennutzung.vorteil(p, o.anlagezins))], ['Eigenkapitalrendite ggü. Mieten p. a.', Fmt.pct(p.irr)]);
+      [`Vorteil Kaufen ggü. Mieten mit ETF (${Fmt.pct(pdf.etf.rendite, 1)})`, Fmt.eur(EtfVergleich.berechne(o, this.a.fin, p, pdf.etf).delta)], ['Eigenkapitalrendite ggü. Mieten p. a.', Fmt.pct(p.irr)]);
     const bewertung = sc ? `<p><b style="font-size:14pt">Score ${sc.wert} / 100 – ${sc.urteil}</b><br><span class="meta">${sc.teile.map(t => `${t.n}: ${Math.round(t.v * 100)} % (Gew. ${t.w})`).join(' · ')}</span></p>` : '';
     let h = `<h2>Ergebnisse bei Selbstnutzung ${fehlt.length ? '(teilweise vereinfacht)' : ''}</h2>${bewertung}${pdf.tabelle(erg)}<h2>Hinweise</h2><ul>${hinweise.map(x => `<li>${x.text}</li>`).join('')}</ul>`;
     h += pdf.genauigkeit();
@@ -1974,12 +2272,609 @@ class EigennutzungAnsicht {
 }
 
 /* =====================================================================
+   MONTE-CARLO: viele zufällige Kursverläufe mit derselben Sparplan- und
+   Steuerrechnung (EtfDepot). Monatliche logarithmische Renditen,
+   unabhängig von Monat zu Monat.
+   ===================================================================== */
+class Zufall {
+  // Reproduzierbarer Generator (mulberry32): gleiche Eingaben, gleiches Ergebnis
+  constructor(startwert) { this.s = startwert >>> 0; }
+  zahl() {
+    let t = this.s = (this.s + 0x6D2B79F5) >>> 0;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  // Standardnormalverteilt (Box-Muller; zweiter Wert wird aufgehoben)
+  normal() {
+    if (this.rest != null) { const v = this.rest; this.rest = null; return v; }
+    const r = Math.sqrt(-2 * Math.log(1 - this.zahl())), w = 2 * Math.PI * this.zahl();
+    this.rest = r * Math.sin(w);
+    return r * Math.cos(w);
+  }
+  // Student-t mit 5 Freiheitsgraden, auf Standardabweichung 1 gebracht: Extremmonate sind häufiger
+  extrem() {
+    const z = this.normal();
+    let chi = 0;
+    for (let i = 0; i < 5; i++) { const x = this.normal(); chi += x * x; }
+    return z / Math.sqrt(chi / 5) * Math.sqrt(3 / 5);
+  }
+}
+
+class MonteCarlo {
+  static STUFEN = [.05, .1, .25, .5, .75, .9, .95];
+  // Quantil einer aufsteigend sortierten Liste, linear interpoliert
+  static quantil(werte, q) {
+    const i = (werte.length - 1) * q, u = Math.floor(i), o = Math.ceil(i);
+    return werte[u] + (werte[o] - werte[u]) * (i - u);
+  }
+  static quantile(werte) { return Object.fromEntries(MonteCarlo.STUFEN.map(q => [q * 100, MonteCarlo.quantil(werte, q)])); }
+  // Mittlere monatliche log-Rendite und monatliche Streuung
+  static parameter(a) {
+    const sigma = Math.max(0, Math.min(60, a.schwankung || 0)) / 100;
+    let mu = Math.log(Math.max(1e-4, 1 + ((a.rendite || 0) - (a.ter || 0)) / 100));
+    if (a.renditeArt === 'mittel') mu -= sigma * sigma / 2;   // Zielrendite ist der Mittelwert: typischer Verlauf liegt darunter
+    return {mu:mu / 12, sigma:sigma / Math.sqrt(12)};
+  }
+  static simuliere(a, startwert = 12345) {
+    const fest = EtfRechner.verlauf(a), letzter = fest[fest.length - 1], start = letzter.start, ende = letzter.ende;
+    const person = Etf.person(a), beitraege = EtfRechner.beitraege(a, start, ende);
+    const n = Math.max(100, Math.min(20000, a.laeufe || 5000)), zufall = new Zufall(startwert), {mu, sigma} = MonteCarlo.parameter(a);
+    const zieh = a.verteilung === 'extrem' ? () => zufall.extrem() : () => zufall.normal();
+    const stellen = new Map(fest.map((r, i) => [r.ende, i]));       // Monat -> Spalte
+    const netto = fest.map(() => new Float64Array(n)), rueckgang = new Float64Array(n);
+    for (let lauf = 0; lauf < n; lauf++) {
+      let kurs = 1, hoch = 1, tief = 0;
+      const faktor = () => {
+        const f = Math.exp(mu + sigma * zieh());
+        kurs *= f; if (kurs > hoch) hoch = kurs; else tief = Math.max(tief, 1 - kurs / hoch);
+        return f;
+      };
+      const r = EtfDepot.simuliere(a, person, beitraege, start, ende,
+        {faktor, stellen, stand:(m, wert) => { netto[stellen.get(m)][lauf] = wert; }});
+      netto[fest.length - 1][lauf] = r.netto; rueckgang[lauf] = tief;
+    }
+    const anteil = (werte, test) => { let z = 0; for (const w of werte) if (test(w)) z++; return z / werte.length * 100; };
+    const jahre = netto.map((spalte, i) => {
+      spalte.sort();
+      return {ende:fest[i].ende, eingezahlt:fest[i].eingezahlt, fest:fest[i].netto, q:MonteCarlo.quantile(spalte),
+              verlust:anteil(spalte, w => w < fest[i].eingezahlt - .005)};
+    });
+    const werte = netto[netto.length - 1], schluss = jahre[jahre.length - 1];
+    // Kaufkraft: Die Einzahlungen sind in allen Läufen gleich, daher genügt je eine Umrechnung
+    const real = w => EtfAuswertung.real(w, beitraege, start, ende, a.inflation);
+    // Endwert, bei dem der reale Gewinn genau 0 ist: abgezinste Einzahlungen, auf das Ende aufgezinst
+    const realGrenze = -EtfAuswertung.real(0, beitraege, start, ende, a.inflation).gewinn * Math.pow(1 + (a.inflation || 0) / 100, letzter.jahre);
+    rueckgang.sort();
+    return {n, jahre, schluss, eingezahlt:letzter.eingezahlt, fest:letzter.netto, start, ende, dauer:letzter.jahre,
+      mittel:werte.reduce((s, w) => s + w, 0) / n,
+      verlustReal:anteil(werte, w => w < realGrenze - .005),
+      unterFest:anteil(werte, w => w < letzter.netto),
+      ziel:a.zielbetrag > 0 ? anteil(werte, w => w >= a.zielbetrag) : null,
+      rueckgang:{typisch:MonteCarlo.quantil(rueckgang, .5) * 100, schlimm:MonteCarlo.quantil(rueckgang, .9) * 100},
+      szenarien:[[5, 'Sehr schlecht'], [10, 'Schlecht'], [25, 'Eher schlecht'], [50, 'Mitte (Median)'], [75, 'Eher gut'], [90, 'Gut'], [95, 'Sehr gut']]
+        .map(([stufe, name]) => ({stufe, name, wert:schluss.q[stufe], real:real(schluss.q[stufe]),
+          rendite:EtfAuswertung.rendite(beitraege, schluss.q[stufe], start, ende)}))};
+  }
+  static ANNAHMEN = [
+    'Jeder Monat wird unabhängig gezogen. Längere Krisen, Erholungen nach Einbrüchen und wechselnd starke Schwankung bildet das Modell nicht ab.',
+    'Zielrendite und Schwankung sind Annahmen, die du selbst festlegst. Ob sie künftig zutreffen, ist unbekannt; diese Unsicherheit ist in den Wahrscheinlichkeiten nicht enthalten.',
+    '„Normalverteilt“ unterschätzt extreme Monate. „Häufigere Extremmonate“ verwendet eine Student-t-Verteilung mit 5 Freiheitsgraden und gleicher Streuung.',
+    'Jeder Lauf wird mit derselben Steuer- und Kostenrechnung wie die feste Rechnung ausgewertet. Inflation und Basiszins schwanken nicht.',
+    'Die Wahrscheinlichkeiten sind Anteile der simulierten Läufe und gelten nur innerhalb dieses Modells.'
+  ];
+}
+
+/* ---------------------------------------------------------------------
+   Monte-Carlo für den Vergleich Immobilie gegen ETF. Je Lauf:
+     ETF:        zufällige Monatsrenditen
+     Marktwert:  zufällige Entwicklung je Haltejahr (wächst mit der Dauer)
+     Objekt:     einmalige Abweichung des Verkaufspreises (unabhängig von der Dauer)
+     Zins:       ein zufälliger Anschlusszins
+   Jeder Lauf nutzt dieselbe Finanzierungs-, Steuer- und ETF-Rechnung wie
+   die feste Rechnung. Gerechnet wird in Portionen, damit die Seite reagiert.
+   --------------------------------------------------------------------- */
+class MonteCarloVergleich {
+  constructor(o, k, fin, a, startwert = 12345) {
+    this.o = o; this.k = k; this.fin = fin; this.a = a;
+    this.fest = Prognose.berechne(o, k, fin);
+    this.festVergleich = EtfVergleich.berechne(o, fin, this.fest, a);
+    this.n = Math.max(100, Math.min(20000, a.laeufe || 5000)); this.fertig = 0;
+    // Getrennte Zufallsfolgen: Eine geänderte Einstellung verschiebt die anderen Ziehungen nicht
+    this.zEtf = new Zufall(startwert); this.zWert = new Zufall(startwert + 1); this.zZins = new Zufall(startwert + 2);
+    const liste = () => new Float64Array(this.n);
+    this.w = {delta:liste(), immo:liste(), etf:liste(), immoReal:liste(), etfReal:liste(), wert:liste(), zins:liste()};
+    this.unterdeckung = 0; this.zinsUeberRate = 0;
+  }
+  // Zufällige Marktbedingungen eines Laufs
+  ziehe() {
+    const o = this.o, a = this.a, p = this.fest, monate = p.ende - this.festVergleich.start;
+    const {mu, sigma} = MonteCarlo.parameter(a);
+    const standard = [], faktoren = [];
+    for (let i = 0; i < monate; i++) {
+      const z = a.verteilung === 'extrem' ? this.zEtf.extrem() : this.zEtf.normal();
+      standard.push(z); faktoren.push(Math.exp(mu + sigma * z));
+    }
+    // Marktwert: je Haltejahr eine Ziehung, auf Wunsch mit dem ETF desselben Zeitraums korreliert
+    const rho = Math.max(-1, Math.min(1, a.korrelation || 0)), versatz = p.ue - this.festVergleich.start;
+    let markt = 0;
+    for (let von = versatz; von < monate; von += 12) {
+      const dauer = Math.min(12, monate - von);
+      let summe = 0;
+      for (let i = von; i < von + dauer; i++) summe += standard[i];
+      const z = rho * summe / Math.sqrt(dauer) + Math.sqrt(1 - rho * rho) * this.zWert.normal();
+      markt += z * Math.sqrt(dauer / 12);
+    }
+    const objekt = this.zWert.normal();
+    // Ohne Schwankung ergibt sich genau der Verkaufswert der festen Rechnung (Wertsteigerung oder fester Preis)
+    const wert = p.wert * Math.exp(markt * Math.max(0, a.wertSchwankung || 0) / 100 + objekt * Math.max(0, a.objektStreuung || 0) / 100);
+    const basisZins = o.finanz.zins2 || 0, streuung = Math.max(0, a.zinsStreuung || 0);
+    const zins = streuung ? Math.max(0, basisZins + streuung * this.zZins.normal()) : basisZins;
+    return {faktoren, wert, zins, zinsAbweichung:zins - basisZins};
+  }
+  // Ein Lauf durch die normale Rechenkette
+  lauf(z) {
+    const o = this.o;
+    const finanz = Object.assign({}, o.finanz, {zins2:z.zins,
+      weitere:o.finanz.weitere.map(d => Object.assign({}, d, {zins2:Math.max(0, (d.zins2 ?? d.zins ?? 0) + z.zinsAbweichung)}))});
+    const objekt = Object.assign({}, o, {finanz, verkaufspreis:z.wert});
+    const fin = z.zinsAbweichung ? Finanzierung.berechne(objekt) : this.fin;
+    const p = Prognose.berechne(objekt, this.k, fin, {ohneRendite:true});
+    const v = EtfVergleich.berechne(objekt, fin, p, this.a, {faktoren:() => { const f = z.faktoren; let j = 0; return () => f[j++]; }, ohneRendite:true});
+    return {p, v, fin};
+  }
+  // Der Anschlusszins wirkt nur, wenn die Zinsbindung eines Darlehens vor dem Verkauf endet
+  static zinsWirkt(fin, verkaufsmonat) {
+    return fin.teile.some(t => {
+      const x = t.plan.p, bindEnde = t.start + Math.round((x.bindung || 0) * 12);
+      return x.darlehen > 0 && bindEnde < verkaufsmonat && t.plan.restNachBindung > .005;
+    });
+  }
+  // Nach der Zinsbindung: Deckt die Rate eines Darlehens die Zinsen nicht mehr, wächst die Schuld
+  static rateZuKlein(fin, verkaufsmonat) {
+    return fin.teile.some(t => {
+      const x = t.plan.p, bindEnde = t.start + Math.round((x.bindung || 0) * 12);
+      return x.darlehen > 0 && bindEnde < verkaufsmonat && t.plan.restNachBindung * x.zins2 / 1200 > x.rate2 + .005;
+    });
+  }
+  get anteil() { return this.fertig / this.n; }
+  // Rechnet höchstens "dauer" Millisekunden weiter; Ergebnis true = alle Läufe fertig
+  weiter(dauer = Infinity) {
+    const anfang = Date.now(), w = this.w;
+    while (this.fertig < this.n) {
+      const z = this.ziehe(), {p, v, fin} = this.lauf(z), i = this.fertig++;
+      w.delta[i] = v.delta; w.immo[i] = v.immo.gewinn; w.etf[i] = v.etf.gewinn;
+      w.immoReal[i] = v.immo.real.gewinn; w.etfReal[i] = v.etf.real.gewinn; w.wert[i] = z.wert; w.zins[i] = z.zins;
+      if (p.verkaufNetto < 0) this.unterdeckung++;
+      if (MonteCarloVergleich.rateZuKlein(fin, p.ende)) this.zinsUeberRate++;
+      if (Date.now() - anfang >= dauer) break;
+    }
+    return this.fertig >= this.n;
+  }
+  // Häufigkeit des Vorsprungs in gleich breiten Bereichen; 0 ist immer eine Grenze, Ausreißer zählen am Rand
+  static verteilung(sortiert) {
+    const u = MonteCarlo.quantil(sortiert, .01), o = MonteCarlo.quantil(sortiert, .99);
+    const roh = Math.max(1000, (o - u) / 12), zehner = Math.pow(10, Math.floor(Math.log10(roh)));
+    const breite = [1, 2, 2.5, 5, 10].map(x => x * zehner).find(x => x >= roh);
+    const von = Math.floor(u / breite), anzahl = Math.max(1, Math.floor(o / breite) - von + 1);
+    const klassen = Array.from({length:anzahl}, (_, i) => ({unten:(von + i) * breite, oben:(von + i + 1) * breite, anteil:0}));
+    for (const x of sortiert) klassen[Math.max(0, Math.min(anzahl - 1, Math.floor(x / breite) - von))].anteil += 100 / sortiert.length;
+    return {breite, klassen};
+  }
+  ergebnis() {
+    const n = this.n, prozent = z => z / n * 100, unterNull = werte => prozent(werte.reduce((s, x) => s + (x < -.005 ? 1 : 0), 0));
+    const sortiert = Object.fromEntries(Object.entries(this.w).map(([name, werte]) => [name, Float64Array.from(werte).sort()]));
+    const q = Object.fromEntries(Object.entries(sortiert).map(([name, werte]) => [name, MonteCarlo.quantile(werte)]));
+    const fest = this.festVergleich;
+    return {n, q, ende:this.fest.ende, dauer:fest.jahre, fest:fest.delta, festWert:this.fest.wert,
+      immoVorn:prozent(this.w.delta.reduce((s, x) => s + (x > 0 ? 1 : 0), 0)),
+      verlust:{immo:unterNull(this.w.immo), etf:unterNull(this.w.etf)},
+      verlustReal:{immo:unterNull(this.w.immoReal), etf:unterNull(this.w.etfReal)},
+      unterdeckung:prozent(this.unterdeckung), zinsUeberRate:prozent(this.zinsUeberRate),
+      zinsWirkt:MonteCarloVergleich.zinsWirkt(this.fin, this.fest.ende),
+      verteilung:MonteCarloVergleich.verteilung(sortiert.delta)};
+  }
+  static ANNAHMEN = [
+    'ETF: Jeder Monat wird unabhängig gezogen. Längere Krisen und Erholungen bildet das Modell nicht ab.',
+    'Immobilie: Die Marktentwicklung wird je Haltejahr unabhängig gezogen. Echte Immobilienmärkte bewegen sich oft über Jahre in eine Richtung; lange Auf- und Abschwünge werden dadurch unterschätzt.',
+    'Die Mitte der Wertentwicklung entspricht deiner Wertsteigerung oder deinem festen Verkaufspreis. Die Abweichung des einzelnen Objekts wächst nicht mit der Haltedauer.',
+    'Der Anschlusszins ist normalverteilt um deinen Wert, nicht unter 0, und hängt nicht mit Kursen oder Immobilienpreisen zusammen. Weitere Darlehen verschieben sich um denselben Betrag. Die Rate bleibt wie eingegeben.',
+    'Nicht schwankend: Mieten und Mietausfall, Kosten, Sanierungen, Sonderumlagen, Einkommen, Steuerrecht, Inflation und Basiszins. Das tatsächliche Risiko der Immobilie kann deshalb höher sein.',
+    'Verglichen wird nur der Stand am geplanten Verkaufstermin. Du kannst in Wirklichkeit den Verkauf verschieben.',
+    'Die Streuungen sind Annahmen. Ihre Unsicherheit ist in den Prozentwerten nicht enthalten.'
+  ];
+}
+
+/* ---------------------------------------------------------------------
+   Empfindlichkeit des Monte-Carlo-Vergleichs: Wie ändert sich der Anteil
+   "Immobilie liegt vorn", wenn eine Streuung niedriger oder höher ist?
+   Jede Variante ist ein normaler MonteCarloVergleich mit denselben
+   Zufallsfolgen. Unterschiede stammen daher aus der geänderten Einstellung.
+   --------------------------------------------------------------------- */
+class MonteCarloEmpfindlichkeit {
+  static FAKTOREN = [.5, 1.5];                    // Streuungen: halb und anderthalbfach
+  static SCHRITT = .5;                            // Gleichlauf: so viel niedriger und höher
+  static STREUUNGEN = [
+    {k:'schwankung', name:'ETF-Kurse', einheit:' %'},
+    {k:'wertSchwankung', name:'Immo-Markt', einheit:' %'},
+    {k:'objektStreuung', name:'Dein Objekt', einheit:' %'},
+    {k:'zinsStreuung', name:'Anschluss\u00adzins', einheit:' Pp.'}
+  ];
+  constructor(o, k, fin, a, basis) {              // basis = Ergebnis der Simulation mit deinen Einstellungen
+    this.o = o; this.k = k; this.fin = fin; this.a = a; this.basis = basis;
+    const plan = MonteCarloEmpfindlichkeit.plan(a, basis.zinsWirkt);
+    this.zeilen = plan.zeilen; this.hinweise = plan.hinweise;
+    this.offen = this.zeilen.flatMap(z => z.varianten);
+    this.anzahl = this.offen.length; this.erledigt = 0; this.aktuell = null;
+  }
+  // Einstellung ohne überflüssige Nachkommastellen
+  static zahl(x) { return x.toLocaleString('de-DE', {maximumFractionDigits:2}); }
+  // Welche Zeilen werden geprüft? Wirkungslose Streuungen werden begründet ausgelassen.
+  static plan(a, zinsWirkt) {
+    const zeilen = [], hinweise = [], aktiv = [];
+    for (const s of MonteCarloEmpfindlichkeit.STREUUNGEN) {
+      const wert = Math.max(0, a[s.k] || 0);
+      if (s.k === 'zinsStreuung' && !zinsWirkt) hinweise.push('Anschlusszins: wirkt bei deinem Verkaufstermin nicht.');
+      else if (!wert) hinweise.push(`${s.name}: steht auf 0 und lässt sich nicht verändern.`);
+      else {
+        aktiv.push(Object.assign({wert}, s));
+        zeilen.push({name:s.name, basisText:MonteCarloEmpfindlichkeit.zahl(wert) + s.einheit,
+          varianten:MonteCarloEmpfindlichkeit.FAKTOREN.map(f => ({text:MonteCarloEmpfindlichkeit.zahl(wert * f) + s.einheit, aenderung:{[s.k]:wert * f}}))});
+      }
+    }
+    if (aktiv.length > 1) zeilen.unshift({name:'Alle Streuungen', basisText:'× 1',
+      varianten:MonteCarloEmpfindlichkeit.FAKTOREN.map(f => ({text:`× ${MonteCarloEmpfindlichkeit.zahl(f)}`,
+        aenderung:Object.fromEntries(aktiv.map(s => [s.k, s.wert * f]))}))});
+    // Gleichlauf braucht Schwankung auf beiden Seiten; an den Grenzen −1 und 1 entfällt eine Richtung
+    if (a.schwankung > 0 && a.wertSchwankung > 0) {
+      const grenze = x => Math.max(-1, Math.min(1, x)), rho = grenze(a.korrelation || 0);
+      zeilen.push({name:'Gleich\u00adlauf', basisText:MonteCarloEmpfindlichkeit.zahl(rho),
+        varianten:[-1, 1].map(richtung => {
+          const neu = grenze(rho + richtung * MonteCarloEmpfindlichkeit.SCHRITT);
+          return neu === rho ? {text:'Grenze', aenderung:null} : {text:MonteCarloEmpfindlichkeit.zahl(neu), aenderung:{korrelation:neu}};
+        })});
+    }
+    return {zeilen, hinweise};
+  }
+  get anteil() {
+    return this.anzahl ? (this.erledigt + (this.aktuell ? this.aktuell.rechnung.anteil : 0)) / this.anzahl : 1;
+  }
+  // Rechnet höchstens "dauer" Millisekunden weiter; Ergebnis true = alle Varianten fertig
+  weiter(dauer = Infinity) {
+    const ende = Date.now() + dauer;
+    do {
+      if (!this.aktuell) {
+        const variante = this.offen.shift();
+        if (!variante) return true;
+        if (!variante.aenderung) { this.erledigt++; continue; }
+        const annahmen = Object.assign({}, this.a, variante.aenderung);
+        this.aktuell = {variante, rechnung:new MonteCarloVergleich(this.o, this.k, this.fin, annahmen)};
+      }
+      if (this.aktuell.rechnung.weiter(Math.max(1, ende - Date.now()))) {
+        const e = this.aktuell.rechnung.ergebnis();
+        Object.assign(this.aktuell.variante, {immoVorn:e.immoVorn, median:e.q.delta[50]});
+        this.aktuell = null; this.erledigt++;
+      }
+    } while (Date.now() < ende);
+    return !this.aktuell && !this.offen.length;
+  }
+  ergebnis() {
+    const anteile = [this.basis.immoVorn, ...this.zeilen.flatMap(z => z.varianten).filter(v => v.aenderung).map(v => v.immoVorn)];
+    return {zeilen:this.zeilen, hinweise:this.hinweise, min:Math.min(...anteile), max:Math.max(...anteile),
+      // statistische Unschärfe eines Anteils (95 %), ungünstigster Fall bei 50 %
+      unschaerfe:196 * Math.sqrt(.25 / this.basis.n)};
+  }
+}
+
+/* =====================================================================
+   SVG-DIAGRAMM: Linien und Balken ohne Bibliothek.
+   Funktioniert offline, am Bildschirm und im PDF.
+   ===================================================================== */
+class SvgDiagramm {
+  static BILDSCHIRM = {a:'var(--accent)', b:'var(--warn)', c:'var(--muted)', plus:'var(--good)', minus:'var(--bad)', gitter:'var(--line)', text:'var(--muted)'};
+  static DRUCK = {a:'#0f766e', b:'#b45309', c:'#666', plus:'#18794e', minus:'#c4332f', gitter:'#ddd', text:'#444'};
+  constructor(breite, farben) { this.B = Math.max(300, Math.min(900, Math.round(breite))); this.H = 240; this.L = 58; this.U = 24; this.f = farben; }
+  // Achsenbereich mit runden Schritten, die Null ist immer enthalten
+  skala(werte, format) {
+    let min = Math.min(0, ...werte), max = Math.max(0, ...werte);
+    if (max === min) max = 1;
+    const roh = (max - min) / 4, zehner = Math.pow(10, Math.floor(Math.log10(roh)));
+    const schritt = [1, 2, 2.5, 5, 10].map(x => x * zehner).find(x => x >= roh);
+    min = Math.floor(min / schritt) * schritt; max = Math.ceil(max / schritt) * schritt;
+    const y = v => 10 + (max - v) / (max - min) * (this.H - this.U - 10);
+    let gitter = '';
+    for (let v = min; v <= max + schritt / 2; v += schritt)
+      gitter += `<line x1="${this.L}" x2="${this.B - 6}" y1="${y(v)}" y2="${y(v)}" style="stroke:${Math.abs(v) < schritt / 2 ? this.f.text : this.f.gitter}"/>`
+        + `<text x="${this.L - 6}" y="${y(v) + 4}" text-anchor="end" style="fill:${this.f.text}">${format ? format(v) : schritt % 1000 ? Fmt.num(v / 1000, 1) + ' T€' : Fmt.kurz(v)}</text>`;
+    return {y, gitter};
+  }
+  // Beschriftung der x-Achse; bei vielen Werten nur jeder n-te
+  achse(labels, x) {
+    const jeder = Math.max(1, Math.ceil(labels.length / ((this.B - this.L) / 44)));
+    return labels.map((l, i) => (labels.length - 1 - i) % jeder === 0
+      ? `<text x="${x(i)}" y="${this.H - 6}" text-anchor="middle" style="fill:${this.f.text}">${l}</text>` : '').join('');
+  }
+  svg(inhalt, titel) { return `<svg class="diagramm" viewBox="0 0 ${this.B} ${this.H}" role="img" aria-label="${esc(titel)}" font-size="11">${inhalt}</svg>`; }
+  legende(eintraege) {
+    return `<div class="legende">${eintraege.map(([name, farbe, strich]) =>
+      `<span><svg width="20" height="8" aria-hidden="true"><line x1="0" x2="20" y1="4" y2="4" style="stroke:${this.f[farbe]};stroke-width:3" ${strich ? 'stroke-dasharray="5 3"' : ''}/></svg> ${name}</span>`).join('')}</div>`;
+  }
+  // reihen: [{name, werte, farbe, strich}]
+  linien(titel, labels, reihen) {
+    const s = this.skala(reihen.flatMap(r => r.werte)), n = labels.length;
+    const x = i => this.L + 18 + (n < 2 ? 0 : i / (n - 1) * (this.B - this.L - 38));
+    const linien = reihen.map(r => `<polyline fill="none" stroke-width="2.5" style="stroke:${this.f[r.farbe]}" ${r.strich ? 'stroke-dasharray="6 4"' : ''} points="${r.werte.map((v, i) => x(i).toFixed(1) + ',' + s.y(v).toFixed(1)).join(' ')}"/>`
+      + r.werte.map((v, i) => `<circle cx="${x(i)}" cy="${s.y(v)}" r="${n > 24 ? 0 : 3}" style="fill:${this.f[r.farbe]}"><title>${labels[i]} · ${r.name}: ${Fmt.eur(v)}</title></circle>`).join('')).join('');
+    return `<div class="grafik">${this.legende(reihen.map(r => [r.name, r.farbe, r.strich]))}${this.svg(s.gitter + this.achse(labels, x) + linien, titel)}</div>`;
+  }
+  // Bandbreiten als Flächen, darüber Linien. baender: [{name, unten, oben, deckung}]
+  faecher(titel, labels, baender, reihen) {
+    const s = this.skala(baender.flatMap(b => b.oben.concat(b.unten)).concat(reihen.flatMap(r => r.werte))), n = labels.length;
+    const x = i => this.L + 18 + (n < 2 ? 0 : i / (n - 1) * (this.B - this.L - 38));
+    const punkt = (v, i) => x(i).toFixed(1) + ',' + s.y(v).toFixed(1);
+    // Bei nur einem Zeitpunkt bekommt das Band eine kleine Breite
+    const flaeche = b => n < 2 ? `${x(0) - 12},${s.y(b.oben[0])} ${x(0) + 12},${s.y(b.oben[0])} ${x(0) + 12},${s.y(b.unten[0])} ${x(0) - 12},${s.y(b.unten[0])}`
+      : b.oben.map(punkt).concat(b.unten.map(punkt).reverse()).join(' ');
+    const flaechen = baender.map(b => `<polygon points="${flaeche(b)}" style="fill:${this.f.a};fill-opacity:${b.deckung}"/>`).join('');
+    const linien = reihen.map(r => `<polyline fill="none" stroke-width="2.5" style="stroke:${this.f[r.farbe]}" ${r.strich ? 'stroke-dasharray="6 4"' : ''} points="${r.werte.map(punkt).join(' ')}"/>`
+      + (n < 2 ? `<circle cx="${x(0)}" cy="${s.y(r.werte[0])}" r="3" style="fill:${this.f[r.farbe]}"/>` : '')).join('');
+    const kaesten = baender.map(b => `<span><svg width="20" height="8" aria-hidden="true"><rect width="20" height="8" style="fill:${this.f.a};fill-opacity:${Math.min(1, b.deckung * 1.6)}"/></svg> ${b.name}</span>`).join('');
+    return `<div class="grafik">${this.legende(reihen.map(r => [r.name, r.farbe, r.strich])).replace('</div>', kaesten + '</div>')}${this.svg(s.gitter + flaechen + this.achse(labels, x) + linien, titel)}</div>`;
+  }
+  // Ein Wert je Beschriftung; ohne feste Farbe grün für Plus, rot für Minus
+  // texte (optional): {achse(wert), titel(wert, index)} für andere Einheiten als Euro
+  balken(titel, labels, werte, farben, texte) {
+    const s = this.skala(werte, texte && texte.achse), platz = (this.B - this.L - 12) / labels.length, w = Math.min(70, platz * .7);
+    const x = i => this.L + 6 + platz * (i + .5);
+    const balken = werte.map((v, i) => `<rect x="${x(i) - w / 2}" y="${Math.min(s.y(v), s.y(0))}" width="${w}" height="${Math.abs(s.y(v) - s.y(0))}" style="fill:${this.f[farben ? farben[i] : (v >= 0 ? 'plus' : 'minus')]}"><title>${texte ? texte.titel(v, i) : labels[i] + ': ' + Fmt.eur(v)}</title></rect>`).join('');
+    return this.svg(s.gitter + this.achse(labels, x) + balken, titel);
+  }
+}
+
+/* =====================================================================
+   ETF-ANSICHT: Vergleich mit dem Objekt und freier Rechner
+   ===================================================================== */
+class EtfAnsicht {
+  constructor(a, farben, breite) { this.a = a; this.d = new SvgDiagramm(breite, farben); }
+  static MODUS_TEXT = {zuzahlung:'Eigenkapital + monatliche Zuzahlungen', rate:'Eigenkapital + volle Kreditrate', ek:'nur Eigenkapital'};
+  tabelle(zeilen, kopf) { return PdfBericht.prototype.tabelle(zeilen, kopf); }
+  kpi(l, v, cls = '', s = '') { return App.prototype.kpi(l, v, cls, s); }
+
+  // Kurzfassung, auch für die Analyse-Seite
+  kurz(v) {
+    const vorn = v.delta >= 0;
+    return `<div class="kpis">${this.kpi('Gesamtgewinn Immobilie', Fmt.eur(v.immo.gewinn), '', `Rendite ${Fmt.pct(v.immo.rendite)} p. a.`)}${
+      this.kpi('Gesamtgewinn ETF', Fmt.eur(v.etf.gewinn), '', `Rendite ${Fmt.pct(v.etf.rendite)} p. a. nach Steuern`)}${
+      this.kpi(vorn ? 'Vorsprung Immobilie' : 'Vorsprung ETF', Fmt.eur(Math.abs(v.delta)), vorn ? 'good' : 'bad', `Verkauf ${Monat.text(v.ende)}, ${Fmt.num(v.jahre, 1)} Jahre`)}</div>`;
+  }
+  // Tabellen, die Bildschirm und PDF gemeinsam nutzen
+  rechnung(v) {
+    const z = (name, i, e) => [name, Fmt.eur(i), Fmt.eur(e)];
+    return this.tabelle([
+      z('Eigenkapital zu Beginn', v.einsatz, v.einsatz),
+      z('Weitere Einzahlungen aus eigener Tasche', v.monatlich, v.monatlich),
+      Rechenwege.zeile(z('Eingezahlt insgesamt', v.eingezahlt, v.eingezahlt), true),
+      ['Verkauf Immobilie nach Restschuld, Kosten und Steuer', Fmt.eur(v.verkaufNetto), '–'],
+      ['ETF-Depot nach Verkauf und Steuern', Fmt.eur(v.neben.netto), Fmt.eur(v.etf.depot.netto)],
+      ['Unverzinstes Geld', Fmt.eur(v.bar), Fmt.eur(v.etf.bar)],
+      Rechenwege.zeile(z('Vermögen am Ende', v.immo.endwert, v.etf.endwert), true),
+      Rechenwege.zeile(z('Gesamtgewinn', v.immo.gewinn, v.etf.gewinn), true),
+      z('Gesamtgewinn in heutiger Kaufkraft', v.immo.real.gewinn, v.etf.real.gewinn),
+      ['Rendite p. a. auf die Einzahlungen', Fmt.pct(v.immo.rendite), Fmt.pct(v.etf.rendite)],
+      z('Darin enthalten: Steuern auf ETF-Erträge', v.neben.steuern, v.etf.depot.steuern)
+    ], ['', 'Immobilie', 'ETF']);
+  }
+  erklaerung(v) {
+    const m = this.a.modus;
+    return `<p class="sub">Verglichen wird: <b>${EtfAnsicht.MODUS_TEXT[m]}</b>. ` + (m === 'ek'
+      ? 'Nur das Eigenkapital fließt in den ETF. Spätere Zuzahlungen und Überschüsse bleiben auf beiden Seiten ohne Zinsen. So wird der Effekt der monatlichen Anlage nicht berücksichtigt.'
+      : m === 'rate'
+        ? 'Der ETF-Weg legt die volle Kreditrate an. Auf der Immobilienseite wird alles angelegt, was nach Miete, Kosten, Steuer und Rate davon übrig bleibt.'
+        : 'Immer wenn die Immobilie Geld braucht, fließt derselbe Betrag in den ETF. Überschüsse der Immobilie werden auf ihrer Seite im ETF angelegt.')
+      + ` Die Immobilie braucht aus deiner Tasche ${Fmt.eur(v.zuzahlungen)} Zuzahlungen und liefert ${Fmt.eur(v.rueckfluesse)} Überschüsse (inkl. Steuererstattungen).</p>`;
+  }
+  verlaufTeile(reihe) {
+    const labels = reihe.map(v => Monat.jahr(v.ende));
+    return {
+      vermoegen:this.d.linien('Vermögen bei Verkauf zum jeweiligen Zeitpunkt', labels, [
+        {name:'Immobilie', werte:reihe.map(v => v.immo.endwert), farbe:'a'},
+        {name:'ETF', werte:reihe.map(v => v.etf.endwert), farbe:'b'},
+        {name:'Eingezahlt', werte:reihe.map(v => v.eingezahlt), farbe:'c', strich:true}]),
+      vorsprung:this.d.balken('Vorsprung der Immobilie je Verkaufsjahr', labels, reihe.map(v => v.delta)),
+      tabelle:this.tabelle(reihe.map(v => [Monat.text(v.ende), Fmt.eur(v.eingezahlt), Fmt.eur(v.immo.endwert), Fmt.eur(v.etf.endwert), Fmt.eur(v.delta)]),
+        ['Verkauf', 'Eingezahlt', 'Immobilie', 'ETF', 'Differenz'])};
+  }
+  gewinnDiagramm(v) {
+    return this.d.balken('Gesamtgewinn im Vergleich', ['Immobilie', 'ETF', 'Immo real', 'ETF real'],
+      [v.immo.gewinn, v.etf.gewinn, v.immo.real.gewinn, v.etf.real.gewinn], ['a', 'b', 'a', 'b']);
+  }
+  matrix(m) {
+    return this.tabelle(m.zeilen.map(z => [`${Fmt.pct(z.wertsteigerung, 1)}${z.d === 0 ? ' (Annahme)' : ''}`,
+      ...z.werte.map(w => `<span class="${w >= 0 ? 'plus' : 'minus'}">${Fmt.kurz(w)}</span>`)]),
+      ['Wert Immobilie p. a. ↓ / ETF →', ...m.renditen.map(r => Fmt.pct(r, 1))]);
+  }
+  // 0 % und 100 % nie als Gewissheit ausgeben; n = Zahl der Läufe
+  static chance(v, n) {
+    return v <= 0 ? 'unter ' + Fmt.pct(100 / n, 2) : v >= 100 ? 'über ' + Fmt.pct(100 - 100 / n, 2) : Fmt.pct(v, v < 1 || v > 99 ? 2 : v < 10 || v > 90 ? 1 : 0);
+  }
+  // Tabelle: Anteil "Immobilie liegt vorn" bei niedrigerer und höherer Streuung
+  empfindlichkeit(mc, druck = false) {
+    const e = mc.empfindlichkeit, titel = 'Wie stark hängt das Ergebnis von den Streuungen ab?';
+    if (!e) return druck ? '' : `<div class="card"><h2>${titel}</h2>
+      <p class="sub">Rechnet die Simulation mit niedrigeren und höheren Streuungen erneut. Das dauert ein Mehrfaches der ersten Simulation.</p>
+      <button class="btn primary" data-action="mcve-start">Streuungen prüfen</button></div>`;
+    if (!e.zeilen.length) {
+      const leer = `<p>Es gibt keine wirksame Streuung, die sich verändern lässt.</p>`;
+      return druck ? `<h4>${titel}</h4>${leer}` : `<div class="card"><h2>${titel}</h2>${leer}</div>`;
+    }
+    const zelle = (anteil, text) => `${EtfAnsicht.chance(anteil, mc.n)}<br><small>${text}</small>`;
+    const variante = v => v.aenderung ? zelle(v.immoVorn, v.text) : `–<br><small>${v.text}</small>`;
+    const tabelle = this.tabelle(e.zeilen.map(z => [z.name, variante(z.varianten[0]), zelle(mc.immoVorn, z.basisText), variante(z.varianten[1])]),
+      ['Streuung', 'Niedriger', 'Deine', 'Höher']);
+    const spanne = e.min === e.max ? `Die Immobilie liegt in allen geprüften Varianten in diesem Anteil der Läufe vorn: ${EtfAnsicht.chance(e.min, mc.n)}.`
+      : `Je nach Variante liegt die Immobilie in ${EtfAnsicht.chance(e.min, mc.n)} bis ${EtfAnsicht.chance(e.max, mc.n)} der Läufe vorn.`;
+    // Nur eindeutig nennen, wenn der Abstand zu 50 % größer als die statistische Unschärfe ist
+    const fazit = e.max < 50 - e.unschaerfe ? 'In jeder dieser Varianten liegt in den meisten Läufen der ETF vorn.'
+      : e.min > 50 + e.unschaerfe ? 'In jeder dieser Varianten liegt in den meisten Läufen die Immobilie vorn.'
+      : 'Es ist nicht in allen Varianten dieselbe Seite eindeutig in den meisten Läufen vorn.';
+    const lesen = `Obere Zahl: Anteil der Läufe, in denen die Immobilie vorn liegt. Darunter: verwendete Einstellung. Jede Zeile ändert nur die genannte Größe, „Alle Streuungen“ ändert alle wirksamen zugleich (ohne Gleichlauf). „Immo-Markt“ und „Dein Objekt“ sind die Streuungen des Immobilienwerts, „Gleichlauf“ ist die Korrelation. „Pp.“ = Prozentpunkte. Statistische Unschärfe eines Anteils: höchstens etwa ±${Fmt.num(e.unschaerfe, 1)} Prozentpunkte.`;
+    const grenzen = `ETF-Rendite, Wertsteigerung und Anschlusszins selbst bleiben hier gleich; geändert wird nur, wie stark die Werte um sie schwanken. Beim Immobilienwert bleibt die Mitte (Median) gleich, bei mehr Streuung steigt deshalb der Durchschnitt. Andere Renditeannahmen zeigt die Tabelle „Was wäre wenn?“.`;
+    const hinweise = e.hinweise.length ? `<p class="${druck ? 'meta' : 'sub'}">Nicht geprüft: ${e.hinweise.join(' ')}</p>` : '';
+    const inhalt = `<p><strong>${spanne}</strong> ${fazit}</p>`;
+    return druck ? `<div class="grafik"><h4>${titel}</h4>${inhalt}${tabelle}<p class="meta">${lesen} ${grenzen}</p>${hinweise}</div>`
+      : `<div class="card"><h2>${titel}</h2>${inhalt}<div class="scroll">${tabelle}</div><small class="fine">${lesen} ${grenzen}</small>${hinweise}</div>`;
+  }
+  // Monte-Carlo zum Vergleich; mc = null, solange nicht (mit den aktuellen Eingaben) gerechnet wurde
+  monteCarloVergleich(mc, druck = false) {
+    if (!mc) return druck ? '' : `<div class="card"><h2>Schwankung simulieren (Monte-Carlo)</h2>
+      <p class="sub">Lässt ETF-Kurse, Wert deiner Immobilie und Anschlusszins zufällig schwanken. Einstellungen oben unter „Schwankung“.</p>
+      <button class="btn primary" data-action="mcv-start">Simulation starten</button></div>`;
+    const a = this.a, n = mc.n;
+    const chance = v => EtfAnsicht.chance(v, n);
+    const vorsprung = v => `${v >= 0 ? 'Immobilie' : 'ETF'} vorn um ${Fmt.eur(Math.abs(v))}`;
+    const d = mc.q.delta;
+    const kennzahlen = [
+      ['Immobilie liegt vorn', chance(mc.immoVorn), `der ${n.toLocaleString('de-DE')} Läufe`],
+      ['ETF liegt vorn oder gleichauf', chance(100 - mc.immoVorn), 'der Läufe'],
+      ['Mittlerer Lauf (Median)', `${d[50] >= 0 ? 'Immobilie' : 'ETF'} +${Fmt.eur(Math.abs(d[50]))}`, `feste Rechnung: ${vorsprung(mc.fest)}`],
+      ['Verlustrisiko Immobilie', chance(mc.verlust.immo), `nach Inflation: ${chance(mc.verlustReal.immo)}`],
+      ['Verlustrisiko ETF', chance(mc.verlust.etf), `nach Inflation: ${chance(mc.verlustReal.etf)}`],
+      ['Nachzahlen beim Verkauf', chance(mc.unterdeckung), 'Preis deckt Restschuld, Verkaufskosten und Entschädigung nicht'],
+      ...(mc.zinsUeberRate > 0 ? [['Rate deckt Zinsen nicht', chance(mc.zinsUeberRate), 'nach der Zinsbindung; die Bank würde eine höhere Rate verlangen']] : [])];
+    const spalten = [[5, 'Sehr schlecht'], [10, 'Schlecht'], [25, 'Eher schlecht'], [50, 'Mitte'], [75, 'Eher gut'], [90, 'Gut'], [95, 'Sehr gut']];
+    const gewinne = this.tabelle(spalten.map(([s, name]) => Object.assign([`${name} <span class="sub">${s} %</span>`, Fmt.eur(mc.q.immo[s]), Fmt.eur(mc.q.etf[s]), Fmt.eur(d[s])], {summe:s === 50})),
+      ['Gesamtgewinn', 'Immobilie', 'ETF', 'Immobilie minus ETF']);
+    const markt = this.tabelle([10, 50, 90].map(s => [`${s} %`, Fmt.eur(mc.q.wert[s]), Fmt.pct(mc.q.zins[s])]), ['Anteil darunter', 'Verkaufspreis', 'Anschlusszins']);
+    const klassen = mc.verteilung.klassen, tsd = v => Fmt.num(v / 1000, mc.verteilung.breite % 2000 ? 1 : 0);
+    const histogramm = this.d.balken('Verteilung des Vorsprungs der Immobilie', klassen.map(c => tsd((c.unten + c.oben) / 2)), klassen.map(c => c.anteil),
+      klassen.map(c => c.unten >= 0 ? 'plus' : 'minus'),
+      {achse:v => Fmt.num(v, 0) + ' %', titel:(v, i) => `${Fmt.eur(klassen[i].unten)} bis ${Fmt.eur(klassen[i].oben)}: ${Fmt.pct(v, 1)}`});
+    const lesen = `Höhe: Anteil der Läufe. Unten: Mitte des Bereichs in Tausend Euro (Breite ${Fmt.eur(mc.verteilung.breite)}). Rot (links von null): ETF vorn. Grün: Immobilie vorn. Die äußeren Balken enthalten auch alle Ausreißer.`;
+    const hinweis = 'Die Zeilen werden je Spalte einzeln sortiert. „Immobilie minus ETF“ ist deshalb nicht die Differenz der beiden Spalten daneben.';
+    const info = `${n.toLocaleString('de-DE')} Läufe bis ${Monat.text(mc.ende)}. ETF: ${Fmt.pct(a.rendite, 1)} (${a.renditeArt === 'mittel' ? 'Mittelwert' : 'Median'}), Schwankung ${Fmt.pct(a.schwankung, 1)}${a.verteilung === 'extrem' ? ' mit häufigeren Extremmonaten' : ''}. Immobilie: Marktschwankung ${Fmt.pct(a.wertSchwankung, 1)} p. a., Objektabweichung ${Fmt.pct(a.objektStreuung, 1)}. Anschlusszins: Streuung ${Fmt.num(a.zinsStreuung, 2)} Prozentpunkte. Korrelation ${Fmt.num(Math.max(-1, Math.min(1, a.korrelation || 0)), 2)}.`;
+    const ohneZins = mc.zinsWirkt ? '' : 'Bei deinem Verkaufstermin ist noch kein Darlehen in der Anschlussfinanzierung. Der schwankende Anschlusszins ändert deshalb nichts am Ergebnis.';
+    const annahmen = `<ul${druck ? ' class="meta"' : ''}>${MonteCarloVergleich.ANNAHMEN.map(t => `<li>${t}</li>`).join('')}</ul>`;
+    if (druck) return `<div class="grafik"><h2>Monte-Carlo-Vergleich</h2><p>${info}</p>${ohneZins ? `<p>${ohneZins}</p>` : ''}${this.tabelle(kennzahlen.map(([l, v, s]) => [`${l} <span class="meta">(${s})</span>`, v]))}</div>
+      <h4>Verteilung des Vorsprungs der Immobilie</h4><div class="grafik">${histogramm}</div><p class="meta">${lesen}</p>
+      <h4>Gesamtgewinn</h4>${gewinne}<p class="meta">${hinweis}</p>${this.empfindlichkeit(mc, true)}<h4>Gezogene Marktbedingungen</h4>${markt}${annahmen}`;
+    return `<div class="card"><h2>Monte-Carlo-Vergleich</h2><p class="sub">${info}</p>${ohneZins ? `<p><strong>Hinweis:</strong> ${ohneZins}</p>` : ''}</div>
+      <div class="kpis">${kennzahlen.map(([l, v, s]) => this.kpi(l, v, '', s)).join('')}</div>
+      <div class="card"><h2>Wie weit liegt die Immobilie vorn oder hinten?</h2>${histogramm}<small class="fine">${lesen}</small></div>
+      <div class="card"><h2>Gesamtgewinn: Bandbreite</h2><div class="scroll">${gewinne}</div><small class="fine">${hinweis}</small>
+        <details><summary class="sub">Gezogene Verkaufspreise und Zinsen</summary>${markt}</details></div>
+      ${this.empfindlichkeit(mc)}
+      <details class="card"><summary>Annahmen und Grenzen der Simulation</summary>${annahmen}</details>`;
+  }
+  // Vollständiger Vergleich; druck = Ausgabe für das PDF
+  vergleich(o, analyse, druck = false, mc = null) {
+    const {k, fin, prognose:p} = analyse;
+    const v = EtfVergleich.berechne(o, fin, p, this.a);
+    if (!v) return druck ? '' : '<div class="card sub">Für den Vergleich werden Kaufpreis, Miete (oder ersparte Miete) und Finanzierung benötigt.</div>';
+    const reihe = EtfVergleich.verlauf(o, k, fin, this.a, p), teile = this.verlaufTeile(reihe);
+    const gleich = EtfVergleich.gleichstand(o, fin, p, this.a);
+    const gleichText = gleich == null ? 'Zwischen -10 % und 30 % ETF-Rendite gibt es keinen Gleichstand.'
+      : `<b>Gleichstand bei ${Fmt.pct(gleich)} ETF-Rendite p. a.</b> (vor Kosten und Steuern). Bringt der ETF mehr, liegt er vorn.`;
+    const offen = [...EtfVergleich.offen(o), ...(analyse.fehlt.length ? [`Die Immobilienrechnung ist teilweise vereinfacht (${analyse.fehlt.length} Angaben offen).`] : [])];
+    const hinweise = offen.map(t => druck ? `<p class="meta"><b>Vereinfacht:</b> ${t}</p>` : `<div class="note warn">${t}</div>`).join('');
+    const annahmen = `<ul${druck ? ' class="meta"' : ''}>${EtfVergleich.ANNAHMEN.map(t => `<li>${t}</li>`).join('')}</ul>`;
+    const verlaufText = 'Jeder Punkt zeigt, was nach Verkauf in diesem Jahr bliebe, inklusive Steuern (bei Vermietung bis zehn Jahre nach Kauf auch auf den Verkaufsgewinn).'
+      + (o.verkaufspreis != null ? ' Dein fester Verkaufspreis gilt nur für den letzten Punkt; davor zählt die Wertsteigerung.' : '');
+    if (druck) return `<h2>Vergleich mit ETF-Anlage</h2><p>ETF: ${Fmt.pct(this.a.rendite, 1)} p. a. vor Inflation, Kosten ${Fmt.pct(this.a.ter, 2)}, Inflation ${Fmt.pct(this.a.inflation, 1)}. Variante: ${EtfAnsicht.MODUS_TEXT[this.a.modus]}.</p>${hinweise}${this.rechnung(v)}<p>${gleichText}</p>
+      <h4>Vermögen bei Verkauf</h4>${teile.vermoegen}<h4>Vorsprung der Immobilie (minus = ETF vorn)</h4>${teile.vorsprung}<p class="meta">${verlaufText}</p>${teile.tabelle}
+      <h4>Vorsprung der Immobilie bei anderen Annahmen</h4>${this.matrix(EtfVergleich.matrix(o, k, fin, this.a))}${annahmen}${this.monteCarloVergleich(mc, true)}`;
+    return `${hinweise}${this.erklaerung(v)}${this.kurz(v)}
+      <div class="card"><h2>Gesamtgewinn</h2>${this.gewinnDiagramm(v)}<small class="fine">„real“ = in heutiger Kaufkraft bei ${Fmt.pct(this.a.inflation, 1)} Inflation.</small></div>
+      <div class="card"><h2>Rechnung bis ${Monat.text(v.ende)}</h2><div class="scroll">${this.rechnung(v)}</div><div class="note">${gleichText}</div></div>
+      <div class="card"><h2>Vermögen bei Verkauf</h2>${teile.vermoegen}<h2 style="margin-top:18px">Vorsprung der Immobilie</h2><p class="sub">Grün: Immobilie vorn. Rot: ETF vorn.</p>${teile.vorsprung}<small class="fine">${verlaufText}</small>
+        <details><summary class="sub">Werte je Jahr anzeigen</summary><div class="scroll">${teile.tabelle}</div></details></div>
+      ${this.monteCarloVergleich(mc)}
+      <div class="card"><h2>Was wäre wenn?</h2><p class="sub">Vorsprung der Immobilie bei anderer Wertentwicklung und ETF-Rendite.</p><div class="scroll">${this.matrix(EtfVergleich.matrix(o, k, fin, this.a))}</div></div>
+      <details class="card"><summary>Annahmen und Grenzen des Vergleichs</summary>${annahmen}</details>
+      <div class="row"><button class="btn" data-action="pdf-etf">Vergleich als PDF</button></div>`;
+  }
+  // Monte-Carlo-Ergebnis; mc = null, solange nicht (mit den aktuellen Eingaben) gerechnet wurde
+  monteCarlo(mc, druck = false) {
+    if (!mc) return druck ? '' : `<div class="card"><h2>Schwankung simulieren (Monte-Carlo)</h2>
+      <p class="sub">Rechnet viele zufällige Kursverläufe durch. Einstellungen oben unter „Schwankung“.</p>
+      <button class="btn primary" data-action="mc-start">Simulation starten</button></div>`;
+    const a = this.a, q = mc.schluss.q, pct = v => Fmt.pct(v, v > 0 && v < 10 ? 1 : 0);
+    // 0 % und 100 % nie als Gewissheit ausgeben
+    const chance = v => v <= 0 ? 'unter ' + Fmt.pct(100 / mc.n, 2) : v >= 100 ? 'über ' + Fmt.pct(100 - 100 / mc.n, 2) : (v < 1 || v > 99 ? Fmt.pct(v, 2) : pct(v));
+    const kennzahlen = [
+      ['Median nach Steuern', Fmt.eur(q[50]), 'Die Hälfte der Läufe liegt darüber'],
+      ['Spanne in 8 von 10 Läufen', q[90] < 1e6 ? `${Math.round(q[10] / 1000)}–${Math.round(q[90] / 1000)} T€` : `${Fmt.kurz(q[10])} – ${Fmt.kurz(q[90])}`, 'ohne die schlechtesten und besten 10 %'],
+      ['Verlustrisiko', chance(mc.schluss.verlust), 'weniger als eingezahlt'],
+      ['Verlustrisiko nach Inflation', chance(mc.verlustReal), 'weniger Kaufkraft als eingezahlt'],
+      ['Schlechter als die feste Rechnung', chance(mc.unterFest), `feste Rechnung: ${Fmt.eur(mc.fest)}`],
+      ...(mc.ziel != null ? [[`Zielvermögen ${Fmt.eur(a.zielbetrag)} erreicht`, chance(mc.ziel), 'nach Steuern, ohne Inflationsabzug']] : []),
+      ['Größter Kursrückgang (Median)', pct(mc.rueckgang.typisch), `in 1 von 10 Läufen mehr als ${pct(mc.rueckgang.schlimm)}`]];
+    const labels = mc.jahre.map(j => Monat.jahr(j.ende));
+    const faecher = this.d.faecher('Bandbreite des Vermögens nach Steuern', labels,
+      [{name:'9 von 10 Läufen', unten:mc.jahre.map(j => j.q[5]), oben:mc.jahre.map(j => j.q[95]), deckung:.16},
+       {name:'mittlere Hälfte', unten:mc.jahre.map(j => j.q[25]), oben:mc.jahre.map(j => j.q[75]), deckung:.34}],
+      [{name:'Median', werte:mc.jahre.map(j => j.q[50]), farbe:'a'},
+       {name:'Feste Rechnung', werte:mc.jahre.map(j => j.fest), farbe:'b', strich:true},
+       {name:'Eingezahlt', werte:mc.jahre.map(j => j.eingezahlt), farbe:'c', strich:true}]);
+    const szenarien = this.tabelle(mc.szenarien.map(s => Object.assign([`${s.name} <span class="sub">${s.stufe} %</span>`, Fmt.eur(s.wert), Fmt.eur(s.real.endwert), Fmt.pct(s.rendite)], {summe:s.stufe === 50})),
+      ['Verlauf', 'Nach Steuern', 'Kaufkraft', 'Rendite p. a.']);
+    const jahre = this.tabelle(mc.jahre.map(j => [Monat.text(j.ende), Fmt.eur(j.eingezahlt), Fmt.eur(j.q[10]), Fmt.eur(j.q[50]), Fmt.eur(j.q[90]), chance(j.verlust)]),
+      ['Verkauf', 'Eingezahlt', 'Schlecht (10 %)', 'Median', 'Gut (90 %)', 'Verlustrisiko']);
+    const info = `${mc.n.toLocaleString('de-DE')} Läufe über ${Fmt.num(mc.dauer, 1)} Jahre. Zielrendite ${Fmt.pct(a.rendite, 1)} als ${a.renditeArt === 'mittel' ? 'Mittelwert' : 'typische Wachstumsrate (Median)'}, Schwankung ${Fmt.pct(a.schwankung, 1)}, ${a.verteilung === 'extrem' ? 'häufigere Extremmonate' : 'normalverteilt'}.`;
+    const erklaert = 'Beispiel: Beim 10-%-Wert endeten 10 % der Läufe schlechter. Jede Linie und jedes Band wird für jedes Jahr einzeln ermittelt und ist kein einzelner Kursverlauf.';
+    const annahmen = `<ul${druck ? ' class="meta"' : ''}>${MonteCarlo.ANNAHMEN.map(t => `<li>${t}</li>`).join('')}</ul>`;
+    if (druck) return `<h2>Monte-Carlo-Simulation</h2><p>${info}</p>${this.tabelle(kennzahlen.map(([l, v, s]) => [`${l} <span class="meta">(${s})</span>`, v]))}
+      <h4>Bandbreite nach Steuern</h4>${faecher}<h4>Ergebnis am Ende</h4>${szenarien}<h4>Je Verkaufsjahr</h4>${jahre}${annahmen}`;
+    return `<div class="card"><h2>Monte-Carlo-Simulation</h2><p class="sub">${info}</p></div>
+      <div class="kpis">${kennzahlen.map(([l, v, s]) => this.kpi(l, v, '', s)).join('')}</div>
+      <div class="card"><h2>Bandbreite nach Steuern</h2>${faecher}<small class="fine">${erklaert}</small></div>
+      <div class="card"><h2>Ergebnis am Ende</h2><div class="scroll">${szenarien}</div>
+        <p class="sub">Durchschnitt aller Läufe: ${Fmt.eur(mc.mittel)}. Er liegt meist über dem Median, weil wenige sehr gute Läufe ihn anheben.</p>
+        <details><summary class="sub">Werte je Jahr anzeigen</summary><div class="scroll">${jahre}</div></details></div>
+      <details class="card"><summary>Annahmen und Grenzen der Simulation</summary>${annahmen}</details>`;
+  }
+  // Freier Rechner; druck = Ausgabe für das PDF
+  rechner(druck = false, mc = null) {
+    const a = this.a, reihe = EtfRechner.verlauf(a), r = reihe[reihe.length - 1];
+    const labels = reihe.map(x => Monat.jahr(x.ende));
+    const linien = this.d.linien('Entwicklung des Depots', labels, [
+      {name:'Wert vor Verkauf', werte:reihe.map(x => x.brutto), farbe:'b'},
+      {name:'Nach Verkauf und Steuern', werte:reihe.map(x => x.netto), farbe:'a'},
+      {name:'In heutiger Kaufkraft', werte:reihe.map(x => x.real.endwert), farbe:'a', strich:true},
+      {name:'Eingezahlt', werte:reihe.map(x => x.eingezahlt), farbe:'c', strich:true}]);
+    const kpis = `<div class="kpis">${this.kpi('Vermögen nach Steuern', Fmt.eur(r.netto), '', `nach ${Fmt.num(r.jahre, 1)} Jahren`)}${
+      this.kpi('Eingezahlt', Fmt.eur(r.eingezahlt))}${
+      this.kpi('Gesamtgewinn nach Steuern', Fmt.eur(r.gewinn), r.gewinn >= 0 ? 'good' : 'bad', `Rendite ${Fmt.pct(r.rendite)} p. a.`)}${
+      this.kpi('Vermögen in heutiger Kaufkraft', Fmt.eur(r.real.endwert), '', `realer Gewinn ${Fmt.eur(r.real.gewinn)}`)}${
+      this.kpi('Steuern insgesamt', Fmt.eur(r.steuern), '', `davon auf Vorabpauschalen ${Fmt.eur(r.vorabSteuer)}`)}</div>`;
+    const szen = this.tabelle([-4, -2, 0, 2].map(d => {
+      const x = d ? EtfRechner.lauf(Object.assign({}, a, {rendite:(a.rendite || 0) + d}), r.jahre) : r;
+      return [`${Fmt.pct((a.rendite || 0) + d, 1)}${d ? '' : ' (Annahme)'}`, Fmt.eur(x.netto), Fmt.eur(x.gewinn), Fmt.eur(x.real.gewinn)];
+    }), ['Rendite p. a.', 'Nach Steuern', 'Gewinn', 'Gewinn real']);
+    const jahre = this.tabelle(reihe.map(x => [Monat.text(x.ende), Fmt.eur(x.eingezahlt), Fmt.eur(x.brutto), Fmt.eur(x.netto), Fmt.eur(x.real.endwert)]),
+      ['Stand', 'Eingezahlt', 'Wert vor Verkauf', 'Nach Steuern', 'Kaufkraft']);
+    const grenzen = EtfVergleich.ANNAHMEN.filter((_, i) => i !== 1).map(t => t.replace(' Auch Wert und Miete der Immobilie sind Annahmen.', ''));
+    const annahmen = `<ul${druck ? ' class="meta"' : ''}>${grenzen.map(t => `<li>${t}</li>`).join('')}</ul>`;
+    if (druck) return `<h1>ETF-Rechner</h1><p class="meta">Stand ${new Date().toLocaleDateString('de-DE')}</p><h2>Eingaben</h2>${this.tabelle(FELDER_ETF_RECHNER.concat(FELDER_ETF_ANNAHMEN, FELDER_ETF_PERSON, mc ? FELDER_ETF_MC : [])
+        .filter(f => !f.zeige || f.zeige(a)).map(f => [f.l, f.k === 'pauschbetrag' && a[f.k] == null ? 'automatisch' : PdfBericht.prototype.wert(f, a)]))}
+      <h2>Ergebnis</h2>${this.tabelle([['Vermögen nach Steuern', Fmt.eur(r.netto)], ['Eingezahlt', Fmt.eur(r.eingezahlt)], ['Gesamtgewinn nach Steuern', Fmt.eur(r.gewinn)],
+        ['Rendite p. a. nach Steuern', Fmt.pct(r.rendite)], ['Vermögen in heutiger Kaufkraft', Fmt.eur(r.real.endwert)], ['Gewinn in heutiger Kaufkraft', Fmt.eur(r.real.gewinn)],
+        ['Steuern insgesamt', Fmt.eur(r.steuern)], ['davon auf Vorabpauschalen', Fmt.eur(r.vorabSteuer)]])}<h2>Entwicklung</h2>${linien}${jahre}<h2>Andere Renditen</h2>${szen}${annahmen}${this.monteCarlo(mc, true)}<p class="meta">Modellrechnung ohne Gewähr, keine Anlage- oder Steuerberatung.</p>`;
+    return `${kpis}<div class="card"><h2>Entwicklung des Depots</h2>${linien}<small class="fine">„Nach Verkauf und Steuern“ zeigt, was bei einem Verkauf zu diesem Zeitpunkt bliebe.</small>
+        <details><summary class="sub">Werte je Jahr anzeigen</summary><div class="scroll">${jahre}</div></details></div>
+      ${this.monteCarlo(mc)}
+      <div class="card"><h2>Andere Renditen</h2><div class="scroll">${szen}</div>${r.verlustOffen > 0 ? '<div class="note warn">Am Ende bleibt ein steuerlicher Verlust, dessen späterer Nutzen nicht eingerechnet ist.</div>' : ''}</div>
+      <details class="card"><summary>Annahmen und Grenzen</summary>${annahmen}</details>
+      <div class="row"><button class="btn" data-action="pdf-etfrechner">Rechner als PDF</button></div>`;
+  }
+}
+
+/* =====================================================================
    PDF-BERICHT: Druckansicht, wird über den Druckdialog als PDF gespeichert.
    Diagramm als eigenes SVG, damit es ohne Bildschirmgröße scharf druckt.
    ===================================================================== */
 class PdfBericht {
-  static get ALLE() { return ['eingaben','ergebnisse','finanz','plan','besichtigung']; }
-  constructor(o, a, bereiche) { this.o = o; this.a = a; this.bereiche = bereiche; }
+  static get ALLE() { return ['eingaben','ergebnisse','etf','finanz','plan','besichtigung']; }
+  constructor(o, a, bereiche, etf, mc = null) { this.o = o; this.a = a; this.bereiche = bereiche; this.etf = etf; this.mc = mc; }
   tabelle(zeilen, kopf) {
     const reihe = (z, tag) => '<tr>' + z.map(c => `<${tag}>${c}</${tag}>`).join('') + '</tr>';
     return `<table>${kopf ? reihe(kopf, 'th') : ''}${zeilen.map(z => reihe(z, 'td')).join('')}</table>`;
@@ -2091,7 +2986,8 @@ class PdfBericht {
   html() {
     const o = this.o, url = Inserat.link(o.exposeUrl), hat = b => this.bereiche.includes(b);
     return `<h1>${esc(o.name)}</h1><p class="meta">${esc(o.ort || '')}${o.denkmal ? ' · Baudenkmal' : ''} · ${Nutzung.selbst(o) ? 'Selbstnutzung' : 'Vermietung'} · Stand ${new Date().toLocaleDateString('de-DE')}${url ? '<br>Inserat: ' + esc(url) : ''}</p>`
-      + (hat('ergebnisse') ? (Nutzung.selbst(o) ? new EigennutzungAnsicht(null, o, this.a).bericht(this) : this.ergebnisse() + this.rechenwege()) : '') + (hat('eingaben') ? this.eingaben() : '')
+      + (hat('ergebnisse') ? (Nutzung.selbst(o) ? new EigennutzungAnsicht(null, o, this.a, this.etf).bericht(this) : this.ergebnisse() + this.rechenwege()) : '') + (hat('eingaben') ? this.eingaben() : '')
+      + (hat('etf') ? new EtfAnsicht(this.etf, SvgDiagramm.DRUCK, 680).vergleich(o, this.a, true, this.mc) : '')
       + (hat('finanz') ? this.finanzierung() : '') + (hat('plan') ? this.tilgungsplan() : '')
       + (hat('besichtigung') ? this.besichtigung() : '')
       + '<p class="meta" style="margin-top:14px">Modellrechnung ohne Gewähr, keine Anlage-, Steuer- oder Rechtsberatung.</p>';
@@ -2107,6 +3003,10 @@ class App {
     this.s = (g && Array.isArray(g.objekte))
       ? {objekte:g.objekte.map(Immobilie.normalisiere), aktivId:g.aktivId, sort:g.sort || 'score'}
       : {objekte:[Immobilie.beispiel()], aktivId:null, sort:'score'};
+    this.s.etf = Object.assign(Etf.standard(), g && g.etf);
+    this.etfSeite = 'vergleich';
+    this.mc = null;                              // letztes Monte-Carlo-Ergebnis {schluessel, ergebnis}
+    this.mcv = null; this.mcvLaeuft = null;      // ebenso für den Vergleich; mcvLaeuft = laufende Rechnung
     if (!this.aktiv()) this.s.aktivId = this.s.objekte[0] ? this.s.objekte[0].id : null;
     this.tab = 'objekte';
     this.diagramme = new Diagramme();
@@ -2136,7 +3036,7 @@ class App {
   }
   renderTab() {
     ({objekte:() => this.renderObjekte(), eingabe:() => this.renderEingabe(), analyse:() => this.renderAnalyse(),
-      finanz:() => this.renderFinanz(), besichtigung:() => this.renderBesichtigung(), backup:() => this.renderBackup()})[this.tab]();
+      finanz:() => this.renderFinanz(), etf:() => this.renderEtf(), besichtigung:() => this.renderBesichtigung(), backup:() => this.renderBackup()})[this.tab]();
   }
   renderHeader() {
     const sel = $('#objWahl');
@@ -2166,6 +3066,17 @@ class App {
   aktion(a, id) {
     const o = this.s.objekte.find(x => x.id === id) || this.aktiv();
     if (a === 'nutzung') { this.aktiv().nutzung = id; this.speichern(); this.neuZeichnen();
+    } else if (a === 'etf-seite') { this.etfSeite = id; this.renderEtf();
+    } else if (a === 'mc-start') { this.starteSimulation();
+    } else if (a === 'mcv-start') { this.starteVergleichsSimulation();
+    } else if (a === 'mcve-start') { this.starteEmpfindlichkeit();
+    } else if (a === 'etf-zeigen') { this.etfSeite = 'vergleich'; this.setTab('etf');
+    } else if (a === 'pdf-etf' && o) {
+      this.druckeSeite(`<h1>${esc(o.name)}</h1><p class="meta">${Nutzung.selbst(o) ? 'Selbstnutzung' : 'Vermietung'} · Stand ${new Date().toLocaleDateString('de-DE')}</p>`
+        + new EtfAnsicht(this.s.etf, SvgDiagramm.DRUCK, 680).vergleich(o, Bewertung.analyse(o), true, this.mcvAktuell(o))
+        + '<p class="meta">Modellrechnung ohne Gewähr, keine Anlage-, Steuer- oder Rechtsberatung.</p>', 'ETF-Vergleich ' + o.name);
+    } else if (a === 'pdf-etfrechner') {
+      this.druckeSeite(new EtfAnsicht(this.s.etf, SvgDiagramm.DRUCK, 680).rechner(true, this.mcAktuell()), 'ETF-Rechner');
     } else if (a === 'neu') {
       const n = Immobilie.neu(); this.s.objekte.push(n); this.s.aktivId = n.id; this.speichern(); this.setTab('eingabe');
     } else if (a === 'edit') { this.s.aktivId = id; this.speichern(); this.setTab('eingabe');
@@ -2213,6 +3124,9 @@ class App {
     const el = e.target;
     if (el.id === 'importDatei') return this.importieren(el.files[0]);
     if (el.id === 'sort') { this.s.sort = el.value; this.speichern(); return this.renderObjekte(); }
+    // Textfelder sind schon über "input" verarbeitet; erneutes Zeichnen würde den nächsten Klick verschlucken
+    if (e.type === 'change' && el.matches('input:not([type=checkbox])')) return;
+    if (el.dataset.s === 'e') return this.onEtfInput(el, e);
     const o = this.aktiv(); if (!o) return;
     if (el.dataset.check != null && el.dataset.check !== '') {       // Checkliste
       o.check[el.dataset.check] = el.checked; this.speichern();
@@ -2229,11 +3143,7 @@ class App {
     }
     const k = el.dataset.k; if (!k) return;
     const ziel = el.dataset.s === 'f' ? o.finanz : o;
-    let v;
-    if (el.type === 'checkbox') v = el.checked;
-    else if (el.type === 'number') { v = el.value === '' ? (el.dataset.opt ? null : 0) : parseFloat(el.value); if (Number.isNaN(v)) v = 0; }
-    else if (el.tagName === 'SELECT' && el.dataset.num) v = parseFloat(el.value);
-    else v = el.value;
+    const v = this.eingabeWert(el);
     const liste = el.closest('[data-liste]');
     if (liste) {                                                      // Eintrag einer Liste
       LISTEN[liste.dataset.liste].ziel(o)[Number(el.dataset.i)][k] = v;
@@ -2255,6 +3165,24 @@ class App {
     else if (this.tab === 'finanz') {
       if (!liste && (k === 'kaufpreisLink' || k === 'modus' || k === 'ekArt')) this.neuZeichnen(); else this.renderFinanzErgebnis();
     }
+  }
+
+  // Wert eines Formularfelds im passenden Datentyp
+  eingabeWert(el) {
+    if (el.type === 'checkbox') return el.checked;
+    if (el.type === 'number') {
+      const v = el.value === '' ? (el.dataset.opt ? null : 0) : parseFloat(el.value);
+      return Number.isNaN(v) ? 0 : v;
+    }
+    if (el.tagName === 'SELECT' && el.dataset.num) return parseFloat(el.value);
+    return el.value;
+  }
+  // ETF-Annahmen gelten für alle Objekte
+  onEtfInput(el, e) {
+    const k = el.dataset.k;
+    this.s.etf[k] = this.eingabeWert(el);
+    this.speichern(); this.zeigeErklaerung(el);
+    if (k === 'ertrag') { if (e.type === 'change') this.neuZeichnen(); } else this.renderEtfErgebnis();
   }
 
   /* ---------- Bausteine ---------- */
@@ -2488,18 +3416,18 @@ class App {
     const einnahmen = k.jkmStellplatz > 0
       ? `<div class="note">Jahreskaltmiete ${Fmt.eur(k.jkm)}: Wohnraum ${Fmt.eur(k.jkmWohnen)} + Stellplätze ${Fmt.eur(k.jkmStellplatz)}</div>` : '';
     const pdf = `<details class="card"><summary>Als PDF exportieren</summary><div class="row">
-      ${[['eingaben','Eingaben'],['ergebnisse','Ergebnisse'],['finanz','Finanzierung'],['plan','Tilgungsplan'],['besichtigung','Besichtigung']]
+      ${[['eingaben','Eingaben'],['ergebnisse','Ergebnisse'],['etf','ETF-Vergleich'],['finanz','Finanzierung'],['plan','Tilgungsplan'],['besichtigung','Besichtigung']]
         .map(([id, t]) => `<label class="chk" style="flex:none;margin-right:8px"><input type="checkbox" data-pdf="${id}"${id === 'plan' ? '' : ' checked'}> ${t}</label>`).join('')}
       </div><button class="btn primary" data-action="pdf" style="margin-top:8px">PDF erstellen</button>
       <small class="fine">Es öffnet sich der Druckdialog. PC: Ziel „Als PDF speichern“ wählen. iPhone (Safari): Vorschau mit zwei Fingern aufziehen, dann Teilen → „In Dateien sichern“.</small></details>`;
     if (Nutzung.selbst(o)) {
-      box.innerHTML = new EigennutzungAnsicht(this, o, a).seite({kopf:this.kopf(o), genau:this.genauKarte(a), pdf, score, kosten, hinweise, check});
+      box.innerHTML = new EigennutzungAnsicht(this, o, a, this.s.etf).seite({kopf:this.kopf(o), genau:this.genauKarte(a), pdf, score, kosten, hinweise, check, etf:this.etfKarte(o, a)});
       return;
     }
     box.innerHTML = this.kopf(o) + this.genauKarte(a) + pdf + score
       + abschnitt('Rendite') + einnahmen + `<div class="kpis">${kpis1}</div><div class="kpis">${kpis2}</div>`
       + abschnitt('Cashflow und Finanzierung') + `<div class="kpis">${kpis3}</div>`
-      + abschnitt('Prognose') + this.prognoseKarte(o, a)
+      + abschnitt('Prognose') + this.prognoseKarte(o, a) + this.etfKarte(o, a)
       + abschnitt('Kosten und Steuer') + kosten + preis + steuer + this.abschreibungsKarte(o, a)
       + abschnitt('Prüfen') + hinweise + check
       + `<small class="fine">Modellrechnung ohne Gewähr, keine Anlage-, Steuer- oder Rechtsberatung.</small>`;
@@ -2566,6 +3494,103 @@ class App {
       <small class="fine">Höhere AfA verteilt die Abschreibung vor allem zeitlich nach vorn. Bei steuerpflichtigem Verkauf erhöht sie den Gewinn.</small>${denkmal}</div>`;
   }
 
+  /* ---------- Tab: ETF ---------- */
+  renderEtf() {
+    const o = this.aktiv(), box = $('#view-etf'), vergleich = this.etfSeite === 'vergleich', a = this.s.etf;
+    const wahl = `<div><div class="schalter" role="group" aria-label="ETF-Bereich">${[['vergleich','Vergleich mit Objekt'], ['rechner','ETF-Rechner']]
+      .map(([id, t]) => `<button type="button" data-action="etf-seite" data-id="${id}" aria-pressed="${this.etfSeite === id}">${t}</button>`).join('')}</div></div>`;
+    const gruppe = (titel, felder, offen) => `<details class="card"${offen ? ' open' : ''}><summary>${titel}</summary>
+      <div class="fields">${felder.filter(f => !f.zeige || f.zeige(a)).map(f => this.feld(f, a[f.k], 'e', a)).join('')}</div></details>`;
+    if (vergleich) {
+      box.innerHTML = wahl + (!o ? this.leer('Lege zuerst ein Objekt an. Der ETF-Rechner funktioniert auch ohne Objekt.')
+        : this.kopf(o) + gruppe('ETF-Annahmen für den Vergleich', FELDER_ETF_VERGLEICH.concat(FELDER_ETF_ANNAHMEN), true)
+          + gruppe('Schwankung (Monte-Carlo)', FELDER_ETF_MC.filter(f => f.k !== 'zielbetrag').concat(FELDER_ETF_MC_IMMO), false)
+          + `<p class="sub">Steuerangaben (Einkommen, Veranlagung, Kirchensteuer) kommen aus dem Objekt unter „Eingabe“.</p><div id="etfErg"></div>`);
+    } else {
+      box.innerHTML = wahl + `<p class="sub">Unabhängig von deinen Objekten. Die ETF-Annahmen gelten auch für den Vergleich.</p>`
+        + gruppe('Sparplan', FELDER_ETF_RECHNER, true) + gruppe('ETF-Annahmen', FELDER_ETF_ANNAHMEN, false) + gruppe('Schwankung (Monte-Carlo)', FELDER_ETF_MC, false) + gruppe('Steuer: persönliche Angaben', FELDER_ETF_PERSON, false)
+        + '<div id="etfErg"></div>';
+    }
+    this.renderEtfErgebnis();
+  }
+  // Nur die Ergebnisse neu aufbauen, damit die Eingabe den Fokus behält
+  renderEtfErgebnis() {
+    const box = $('#etfErg'); if (!box) return;
+    const rand = window.innerWidth <= 520 ? 26 : 38;                 // Innenabstand der Karten
+    const ansicht = new EtfAnsicht(this.s.etf, SvgDiagramm.BILDSCHIRM, box.clientWidth - rand);
+    if (this.etfSeite === 'rechner') box.innerHTML = ansicht.rechner(false, this.mcAktuell());
+    else {
+      const o = this.aktiv();
+      box.innerHTML = ansicht.vergleich(o, Bewertung.analyse(o), false, this.mcvAktuell(o));
+      this.zeigeFortschritt();
+    }
+  }
+  // Ein Simulationsergebnis gilt nur, solange die Eingaben unverändert sind
+  mcSchluessel() { return JSON.stringify(Object.assign({}, this.s.etf, {modus:null})); }
+  mcAktuell() { return this.mc && this.mc.schluessel === this.mcSchluessel() ? this.mc.ergebnis : null; }
+  starteSimulation() {
+    const knopf = document.querySelector('[data-action="mc-start"]');
+    if (knopf) { knopf.disabled = true; knopf.textContent = 'Rechnet …'; }
+    setTimeout(() => {                                  // erst den Hinweis anzeigen, dann rechnen
+      const schluessel = this.mcSchluessel();
+      this.mc = {schluessel, ergebnis:MonteCarlo.simuliere(this.s.etf)};
+      if (this.tab === 'etf') { const y = window.scrollY; this.renderEtfErgebnis(); window.scrollTo(0, y); }
+    }, 30);
+  }
+  // Das Vergleichsergebnis gilt nur für unveränderte Objektdaten und Annahmen
+  mcvSchluessel(o) {
+    const objekt = Object.assign({}, o, {check:null, besichtigung:null, notizen:null});
+    const annahmen = Object.assign({}, this.s.etf, {startkapital:null, sparrate:null, dynamik:null, startmonat:null, jahre:null, zielbetrag:null,
+      veranlagung:null, kirchensteuer:null, zve:null});          // diese gelten nur für den freien Rechner
+    return JSON.stringify([objekt, annahmen]);
+  }
+  mcvAktuell(o) { return this.mcv && this.mcv.schluessel === this.mcvSchluessel(o) ? this.mcv.ergebnis : null; }
+  zeigeFortschritt() {
+    const l = this.mcvLaeuft, knopf = l && document.querySelector(`[data-action="${l.aktion}"]`);
+    if (!knopf || l.schluessel !== this.mcvSchluessel(this.aktiv())) return;
+    knopf.disabled = true; knopf.textContent = `Rechnet … ${Math.floor(l.rechnung.anteil * 100)} %`;
+  }
+  starteVergleichsSimulation() {
+    this.starteVergleichsRechnung('mcv-start',
+      (kopie, a, annahmen) => new MonteCarloVergleich(kopie, a.k, a.fin, annahmen),
+      (schluessel, ergebnis) => { this.mcv = {schluessel, ergebnis}; });
+  }
+  starteEmpfindlichkeit() {
+    const basis = this.mcvAktuell(this.aktiv());
+    if (!basis) return;
+    this.starteVergleichsRechnung('mcve-start',
+      (kopie, a, annahmen) => new MonteCarloEmpfindlichkeit(kopie, a.k, a.fin, annahmen, basis),
+      (schluessel, ergebnis) => { basis.empfindlichkeit = ergebnis; });
+  }
+  // Rechnet in Portionen, damit die Seite reagiert. aktion = Knopf, der den Fortschritt anzeigt
+  starteVergleichsRechnung(aktion, erzeuge, uebernehme) {
+    const o = this.aktiv(), a = Bewertung.analyse(o), schluessel = this.mcvSchluessel(o);
+    if (!a.prognose || (this.mcvLaeuft && this.mcvLaeuft.schluessel === schluessel)) return;
+    // Kopien: Eingaben während der Rechnung verändern den laufenden Durchgang nicht
+    const kopie = JSON.parse(JSON.stringify(o)), annahmen = Object.assign({}, this.s.etf);
+    const lauf = this.mcvLaeuft = {schluessel, aktion, rechnung:erzeuge(kopie, a, annahmen)};
+    const portion = () => {
+      if (this.mcvLaeuft !== lauf) return;                       // durch einen neueren Start ersetzt
+      const aktuell = this.s.objekte.includes(o) && this.mcvSchluessel(o) === schluessel;
+      if (!aktuell) { this.mcvLaeuft = null; return; }           // Eingaben geändert: abbrechen
+      if (!lauf.rechnung.weiter(120)) { this.zeigeFortschritt(); return setTimeout(portion, 0); }
+      this.mcvLaeuft = null; uebernehme(schluessel, lauf.rechnung.ergebnis());
+      if (this.tab === 'etf' && this.etfSeite === 'vergleich' && this.aktiv() === o) {
+        const y = window.scrollY; this.renderEtfErgebnis(); window.scrollTo(0, y);
+      }
+    };
+    this.zeigeFortschritt();
+    setTimeout(portion, 30);
+  }
+  // Kurzfassung auf der Analyse-Seite
+  etfKarte(o, a) {
+    const v = EtfVergleich.berechne(o, a.fin, a.prognose, this.s.etf);
+    if (!v) return '';
+    return `<h3 class="abschnitt">Vergleich mit ETF-Anlage</h3>${new EtfAnsicht(this.s.etf, SvgDiagramm.BILDSCHIRM, 600).kurz(v)}
+      <div class="card"><p class="sub" style="margin-top:0">${EtfAnsicht.MODUS_TEXT[this.s.etf.modus]}, ${Fmt.pct(this.s.etf.rendite, 1)} ETF-Rendite vor Inflation, nach Steuern. Der Score berücksichtigt diesen Vergleich nicht.</p>
+      <button class="btn" data-action="etf-zeigen">Vergleich mit Diagrammen öffnen</button></div>`;
+  }
+
   /* ---------- Tab: Besichtigung ---------- */
   renderBesichtigung() {
     const o = this.aktiv(), box = $('#view-besichtigung');
@@ -2590,7 +3615,11 @@ class App {
   /* ---------- PDF-Export ---------- */
   fuelleBericht(bereiche) {
     const o = this.aktiv(); if (!o) return;
-    $('#druck').innerHTML = new PdfBericht(o, Bewertung.analyse(o), bereiche).html();
+    $('#druck').innerHTML = new PdfBericht(o, Bewertung.analyse(o), bereiche, this.s.etf, this.mcvAktuell(o)).html();
+  }
+  // Druckt eine eigene Seite, z. B. den ETF-Rechner
+  druckeSeite(inhalt, titel) {
+    $('#druck').innerHTML = inhalt; document.title = titel; window.print();
   }
   drucken(bereiche) {
     this.fuelleBericht(bereiche);
@@ -2658,11 +3687,11 @@ class App {
         <div class="row"><button class="btn primary" data-action="export">Alle Objekte exportieren</button>
         <button class="btn" data-action="import">Datei importieren</button></div>
         <input type="file" id="importDatei" accept="application/json,.json" style="display:none">
-        <p class="sub">Beim Import werden Objekte mit gleicher Kennung ersetzt, neue werden ergänzt.</p></div>
+        <p class="sub">Beim Import werden Objekte mit gleicher Kennung ersetzt, neue werden ergänzt. Gespeicherte ETF-Annahmen aus der Datei werden übernommen.</p></div>
       <div class="card"><h2>Zurücksetzen</h2><button class="btn danger" data-action="alles-loeschen">Alle Objekte auf diesem Gerät löschen</button></div>`;
   }
   exportieren() {
-    const text = JSON.stringify({version:1, objekte:this.s.objekte}, null, 2);
+    const text = JSON.stringify({version:1, objekte:this.s.objekte, etf:this.s.etf}, null, 2);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], {type:'application/json'}));
     a.download = 'immobilien-backup-' + new Date().toISOString().slice(0, 10) + '.json';
@@ -2680,6 +3709,7 @@ class App {
           const i = this.s.objekte.findIndex(x => x.id === n.id);
           if (i >= 0) this.s.objekte[i] = n; else this.s.objekte.push(n);
         });
+        if (d.etf) this.s.etf = Object.assign(Etf.standard(), d.etf);
         if (!this.aktiv()) this.s.aktivId = this.s.objekte[0].id;
         this.speichern(); alert(d.objekte.length + ' Objekt(e) importiert.'); this.setTab('objekte');
       } catch (e) { alert('Die Datei konnte nicht gelesen werden.'); }
