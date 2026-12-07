@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Immo-Analyse">
+<meta name="apple-mobile-web-app-title" content="Anlageprüfer">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#18202a" media="(prefers-color-scheme: dark)">
-<title>Immobilienanalyse</title>
+<title>Anlageprüfer</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
   /* ---------- Farben ---------- */
   :root{--bg:#f4f6f8;--card:#fff;--soft:#f6f8f9;--text:#15222e;--muted:#586675;--line:#e2e7ec;--feld:#cdd5dd;
@@ -28,6 +30,17 @@
          min-height:62px;padding:calc(env(safe-area-inset-top) + 10px) max(16px,calc((100vw - 928px)/2)) 10px}
   header h1{font-size:17px;font-weight:700;letter-spacing:-.2px;margin:0;white-space:nowrap;color:var(--accent)}
   header select{flex:1;min-width:0;max-width:380px;margin:0 0 0 auto}
+  header h1 button{all:unset;cursor:pointer;font:inherit;letter-spacing:inherit;color:inherit}
+  header h1 button:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+  nav[hidden],nav button[hidden],header select[hidden]{display:none!important}
+  /* ---------- Startseite ---------- */
+  .kacheln{display:grid;gap:12px;grid-template-columns:1fr}
+  @media (min-width:640px){.kacheln{grid-template-columns:1fr 1fr}}
+  .kachel{all:unset;box-sizing:border-box;cursor:pointer;display:block;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+  .kachel:hover{border-color:var(--accent)}
+  .kachel:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .kachel strong{display:block;font-size:17px;margin-bottom:4px;color:var(--accent)}
+  .kachel span{display:block;color:var(--muted);font-size:14px;line-height:1.5}
   main{max-width:960px;margin:0 auto;padding:20px 16px calc(96px + env(safe-area-inset-bottom))}
   .view{display:none}.view.on{display:block}
   /* ---------- Navigation: Handy unten, ab 820 px oben ---------- */
@@ -172,6 +185,21 @@
   .fld.aus label,.fld.aus > small:not(.grund),.fld.aus .erkl{opacity:.45}
   .fld.aus input,.fld.aus select{background:var(--line);color:var(--muted);border-style:dashed;opacity:.75;cursor:not-allowed;-webkit-text-fill-color:var(--muted)}
   .fld small.grund{font-style:italic}
+  /* ---------- Cashflow-Verlauf ---------- */
+  .cashflow .hoch{max-height:420px;overflow-y:auto;margin-top:10px}
+  .cashflow td,.cashflow th{white-space:nowrap}
+  .cashflow th{white-space:normal;vertical-align:bottom;overflow-wrap:normal;word-break:normal;hyphens:manual}
+  .cashflow .hoch th{position:sticky;top:0;background:var(--card)}
+  .cashflow details{margin-top:10px}
+  .cashflow .minus{color:var(--bad)}
+  @media (max-width:420px){.cashflow table{font-size:12px}.cashflow td,.cashflow th{padding-left:3px;padding-right:3px}}
+  /* ---------- Karte und Lage ---------- */
+  .karte{height:420px;max-height:65vh;background:var(--soft);border:1px solid var(--line);border-radius:10px;position:relative;z-index:0}
+  .btn.link,button.link{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline}
+  .btn.treffer{display:block;width:100%;text-align:left;margin-bottom:6px;font-weight:500}
+  #view-lage h4{margin:14px 0 4px;font-size:14px}
+  #view-lage ul{margin:4px 0;padding-left:18px}
+  #view-lage a{color:var(--accent)}
   /* ---------- ETF-Diagramme ---------- */
   .diagramm{display:block;width:100%;height:auto;margin-bottom:6px}
   .legende{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;margin-bottom:6px}
@@ -207,26 +235,33 @@
 </head>
 <body>
 <header>
-  <h1>Immo-Analyse</h1>
+  <h1><button type="button" id="zurStart" aria-label="Zur Startseite">Anlageprüfer</button></h1>
   <select id="objWahl" aria-label="Objekt wählen"></select>
 </header>
 <main>
+  <section id="view-start" class="view"></section>
   <section id="view-objekte" class="view"></section>
   <section id="view-eingabe" class="view"></section>
   <section id="view-analyse" class="view"></section>
+  <section id="view-lage" class="view"></section>
   <section id="view-finanz" class="view"></section>
   <section id="view-etf" class="view"></section>
+  <section id="view-aktien" class="view"></section>
+  <section id="view-festzins" class="view"></section>
   <section id="view-besichtigung" class="view"></section>
   <section id="view-backup" class="view"></section>
 </main>
 <nav aria-label="Bereiche">
-  <button data-tab="objekte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5l8-2v18M12 9l8 2v10M2 21h20M7.5 8h1M7.5 12h1M7.5 16h1M16 14h.5M16 17h.5"/></svg>Objekte</button>
-  <button data-tab="eingabe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg>Eingabe</button>
-  <button data-tab="analyse"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 16v-4M12.5 16V8M17 16v-6"/></svg>Analyse</button>
-  <button data-tab="finanz"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6.5A7 7 0 1 0 17 17.5M4 10h9M4 14h8"/></svg>Finanzen</button>
-  <button data-tab="etf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>ETF</button>
-  <button data-tab="besichtigung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20"/></svg>Besichtigung</button>
-  <button data-tab="backup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 10.5L12 15l4.5-4.5M4 17v3h16v-3"/></svg>Backup</button>
+  <button data-tab="start" data-b="immo aktien fest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-5h4v5"/></svg>Start</button>
+  <button data-tab="objekte" data-b="immo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5l8-2v18M12 9l8 2v10M2 21h20M7.5 8h1M7.5 12h1M7.5 16h1M16 14h.5M16 17h.5"/></svg>Objekte</button>
+  <button data-tab="eingabe" data-b="immo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg>Eingabe</button>
+  <button data-tab="analyse" data-b="immo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 16v-4M12.5 16V8M17 16v-6"/></svg>Analyse</button>
+  <button data-tab="lage" data-b="immo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11zM12 12.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z"/></svg>Karte</button>
+  <button data-tab="finanz" data-b="immo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6.5A7 7 0 1 0 17 17.5M4 10h9M4 14h8"/></svg>Finanzen</button>
+  <button data-tab="etf" data-b="immo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>ETF-Vergleich</button>
+  <button data-tab="festzins" data-b="fest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v11H4zM4 11h16M8 15h3"/></svg>Festzins-Rechner</button>
+  <button data-tab="aktien" data-b="aktien"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>Aktien-Rechner</button>
+  <button data-tab="besichtigung" data-b="immo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20"/></svg>Besich&shy;tigung</button>
 </nav>
 <div id="druck"></div>
 
@@ -475,7 +510,7 @@ class Immobilie {
             kaufpreis:0, sanierung:0, grest:BUNDESLAENDER.NW[1], notar:1.8, makler:3.57, sonstigeNK:0,
             kaltmiete:0, mietausfall:2, vergleichsmiete:null,
             nichtUml:0, instandhaltung:10, marktpreis:null, wertsteigerung:1.5, gebaeudeanteil:75, afa:2,
-            notizen:'', check:{}, finanz:Immobilie.standardFinanz()};
+            notizen:'', check:{}, geo:null, umfeld:null, atlasRegion:'', finanz:Immobilie.standardFinanz()};
   }
   // Fehlende Felder mit Standardwerten auffüllen (z. B. nach Import oder App-Update)
   static normalisiere(roh) {
@@ -489,6 +524,14 @@ class Immobilie {
     o.finanz.weitere = Array.isArray(o.finanz.weitere) ? o.finanz.weitere : [];
     o.massnahmen = o.massnahmen.map(m => Object.assign({ausfuehrung:'firma', eigen:'', gefoerdert:'nein'}, m));
     if (o.nutzung !== 'selbst') o.nutzung = 'vermietung';
+    // Standort und Umfeld prüfen (auch importierte Dateien)
+    o.geo = Standort.normalisiere(o.geo);
+    if (o.umfeld && o.umfeld.werte) {
+      const werte = {};
+      [...Umfeld.ZIELE, ...Umfeld.STOERER].forEach(a => { const m = o.umfeld.werte[a.k]; werte[a.k] = typeof m === 'number' && m >= 0 ? m : null; });
+      o.umfeld = {datum:/^\d{4}-\d{2}-\d{2}$/.test(o.umfeld.datum) ? o.umfeld.datum : '', lat:Number(o.umfeld.lat), lon:Number(o.umfeld.lon), werte};
+    } else o.umfeld = null;
+    o.atlasRegion = String(o.atlasRegion || '');
     // Kennung bereinigen (importierte Dateien sind nicht vertrauenswürdig)
     o.id = String(o.id || '').replace(/[^\w-]/g, '') || neueId();
     return o;
@@ -963,7 +1006,7 @@ class Zeitrechnung {
       const erwerbsjahr = jahr === Monat.jahr(this.ue);
       Object.assign(r, {afaLinear:a.linear, afaDenkmal:a.denkmal, afaInventar:a.inventar, erhaltung:erhaltung[jahr] || 0,
         sofort: (erwerbsjahr && !selbst) ? fin.nk.sofort + (gutachten ? (o.gutachtenKosten || 0) : 0) : 0});
-      if (erwerbsjahr && gutachten) buche(this.ue, -(o.gutachtenKosten || 0));
+      if (erwerbsjahr && gutachten) { r.gutachten = o.gutachtenKosten || 0; buche(this.ue, -r.gutachten); }
       r.ergebnis = selbst ? 0 : r.miete - this.wkQuote * (r.kostenAbzug + r.zinsen + r.afaLinear + r.afaDenkmal + r.afaInventar + r.erhaltung + r.sofort);
       r.cfVor = r.miete - r.kostenGezahlt - r.zinsen - r.tilgung;      // regelmäßiger Cashflow ohne Sondertilgung
       this.jahre.push(r);
@@ -987,10 +1030,11 @@ class Zeitrechnung {
     });
     this.restVerlust = verlustvortrag;
   }
+  // Monat, in dem die Steuer eines Jahres fließt
+  static steuerMonat(o, jahr) { return jahr * 12 + 11 + Math.max(0, Math.round(o.steuerMonate ?? 7)); }
   // Steuer zeitversetzt buchen, Jahres-Cashflow und Restschuld festhalten
   schliesseJahr(r, steuerZahlung, ende, buche) {
-    const zahlmonat = r.jahr * 12 + 11 + Math.max(0, Math.round(this.o.steuerMonate ?? 7));
-    buche(zahlmonat, -steuerZahlung);
+    buche(Zeitrechnung.steuerMonat(this.o, r.jahr), -steuerZahlung);
     r.cf = r.miete - r.kostenGezahlt - r.zinsen - r.tilgung - r.sonder - r.massnahmen - r.steuer;
     r.rest = this.fin.plan.restIn(Math.min(ende, r.jahr * 12 + 12) - 1);
   }
@@ -1345,7 +1389,7 @@ class EtfVergleich {
       const saldo = m < ende ? (p.monate.get(m) || 0) : 0;              // Zahlung der Immobilie: minus = zuzahlen
       const d = m < ende ? fin.plan.monatswerte[m - fin.plan.start] : null;
       const rate = d ? d.zinsen + d.tilgung + d.sonder : 0;
-      const beitrag = Math.max(a.modus === 'rate' ? rate : 0, -saldo, 0), rest = beitrag + saldo;
+      const beitrag = EtfVergleich.beitrag(a.modus, saldo, rate), rest = beitrag + saldo;
       addiere(eigen, m, beitrag);
       zuzahlungen += Math.max(0, -saldo); rueckfluesse += Math.max(0, saldo);
       if (a.modus === 'ek') bar += rest; else addiere(anlage, m, rest);
@@ -1354,9 +1398,9 @@ class EtfVergleich {
     for (const [m, v] of p.monate) if (m >= ende) nachlauf += v;
     const eingezahlt = [...eigen.values()].reduce((s, v) => s + v, 0);
     const etfEin = a.modus === 'ek' ? kapital : eigen;
-    const depot = beitraege => EtfDepot.simuliere(a, person, beitraege, start, ende,
-      optionen.faktoren ? {faktor:optionen.faktoren()} : {});
-    const etf = depot(etfEin);
+    const depot = (beitraege, melder) => EtfDepot.simuliere(a, person, beitraege, start, ende,
+      Object.assign(optionen.faktoren ? {faktor:optionen.faktoren()} : {}, melder));
+    const etf = depot(etfEin, optionen.etfMelder);                       // etfMelder: Zwischenstände für Wertverläufe
     const etfBar = eingezahlt - etf.eingezahlt;                          // nur bei 'ek': unverzinstes Geld
     const neben = depot(anlage);
     const immoEnde = p.verkaufNetto + nachlauf + neben.netto + bar;
@@ -1378,8 +1422,39 @@ class EtfVergleich {
     const monate = [];
     for (let m = p.ue + 12; m < p.ende; m += 12) monate.push(m);
     monate.push(p.ende);
-    return monate.map(m => EtfVergleich.fuer(o, k, fin, a,
-      m === p.ende ? {} : {verkaufDatum:Monat.iso(m), verkaufspreis:null}));
+    const jahresrate = EtfVergleich.preisRate(o, fin, p);
+    return monate.map(m => EtfVergleich.fuer(o, k, fin, a, m === p.ende ? {} : {verkaufDatum:Monat.iso(m),
+      // Zwischenjahre: gleichmäßig vom Kaufpreis zum festen Verkaufspreis, sonst Wertsteigerung
+      verkaufspreis:jahresrate == null ? null : fin.kaufpreis * Math.pow(1 + jahresrate, (m - p.ue) / 12)}));
+  }
+  // Welcher jährlichen Wertentwicklung entspricht ein fester Verkaufspreis? null = keiner eingetragen
+  static preisRate(o, fin, p) {
+    if (o.verkaufspreis == null || !(fin.kaufpreis > 0)) return null;
+    return Math.pow(Math.max(0, o.verkaufspreis) / fin.kaufpreis, 12 / (p.ende - p.ue)) - 1;
+  }
+  // Monatsbetrag, den du in der gewählten Variante aus eigener Tasche aufbringst
+  static beitrag(modus, saldo, rate) { return Math.max(modus === 'rate' ? rate : 0, -saldo, 0); }
+
+  /* Woher kommen die Einzahlungen? jahre = Zahlungen je Kalenderjahr während des Besitzes,
+     posten = Aufteilung des gesamten Fehlbetrags, nurKapital = ETF allein mit dem Eigenkapital */
+  static herkunft(o, fin, p, a, v) {
+    const jahre = new Map();
+    for (let m = v.start; m < p.ende; m++) {
+      const saldo = p.monate.get(m) || 0, d = fin.plan.monatswerte[m - fin.plan.start];
+      const j = Monat.jahr(m);
+      if (!jahre.has(j)) jahre.set(j, {jahr:j, fehlt:0, ueber:0, einzahlung:0});
+      const z = jahre.get(j);
+      z.fehlt += Math.max(0, -saldo); z.ueber += Math.max(0, saldo);
+      z.einzahlung += EtfVergleich.beitrag(a.modus, saldo, d ? d.zinsen + d.tilgung + d.sonder : 0);
+    }
+    const summe = feld => p.reihe.reduce((s, r) => s + (r[feld] || 0), 0);
+    const posten = {rate:summe('zinsen') + summe('tilgung'), sonder:summe('sonder'), kosten:summe('kostenGezahlt'),
+      massnahmen:summe('massnahmen'), steuer:summe('steuer'), miete:summe('miete')};
+    const saldo = v.zuzahlungen - v.rueckfluesse;                       // positiv = du hast mehr gezahlt als erhalten
+    // Rest: Steuern, die erst nach dem Verkauf fließen oder den Verkauf betreffen, sowie Einmalkosten (Gutachten)
+    posten.zeitversatz = saldo - (posten.rate + posten.sonder + posten.kosten + posten.massnahmen + posten.steuer - posten.miete);
+    const nurKapital = EtfDepot.simuliere(a, Etf.person(o), new Map([[p.ue, fin.einsatz]]), v.start, v.ende).netto;
+    return {jahre:[...jahre.values()], posten, saldo, nurKapital};
   }
   // ETF-Rendite, bei der beide Wege gleich viel bringen (Suche zwischen -10 % und 30 %)
   static gleichstand(o, fin, p, a) {
@@ -1590,6 +1665,614 @@ class Bewertung {
 /* =====================================================================
    PERSISTENZ
    ===================================================================== */
+/* =====================================================================
+   LAGE: Zukunftsatlas-Datenbank, Adresssuche, Umfeld, Empfehlungen, Karte
+   ===================================================================== */
+const ATLAS_KEY = 'immoAnalyse.atlas.v1';
+
+/* ---------------------------------------------------------------------
+   Datenbank zum Prognos Zukunftsatlas. Die App liefert KEINE Daten mit
+   (Urheberrecht Prognos/Handelsblatt). Du importierst deine Tabelle oder
+   trägst einzelne Regionen ein. Gespeichert wird nur in deinem Browser.
+   --------------------------------------------------------------------- */
+class Zukunftsatlas {
+  // Zukunftsklassen laut Prognos (1 = beste Chancen)
+  static KLASSEN = ['', 'beste Chancen', 'sehr hohe Chancen', 'hohe Chancen', 'leichte Chancen',
+    'ausgeglichene Chancen und Risiken', 'leichte Risiken', 'hohe Risiken', 'sehr hohe Risiken'];
+  // Eigene Zuordnung der App: Zukunftsklasse -> Vorschlag für die Makrolage (1–5)
+  static NOTE = [null, 5, 5, 4, 4, 3, 2, 1, 1];
+  static ANZAHL = 400;                                   // Kreise und kreisfreie Städte im Ranking
+
+  constructor(daten) {
+    const d = daten || {};
+    this.stand = String(d.stand || '2025');
+    this.regionen = (Array.isArray(d.regionen) ? d.regionen : []).map(Zukunftsatlas.pruefeRegion).filter(Boolean);
+  }
+  static laden() {
+    try { return new Zukunftsatlas(JSON.parse(localStorage.getItem(ATLAS_KEY))); } catch (e) { return new Zukunftsatlas(); }
+  }
+  speichern() { try { localStorage.setItem(ATLAS_KEY, JSON.stringify(this.daten())); return true; } catch (e) { return false; } }
+  daten() { return {stand:this.stand, regionen:this.regionen}; }
+
+  // Eintrag prüfen; ungültige Werte werden verworfen statt geraten
+  static pruefeRegion(r) {
+    if (!r || !String(r.name || '').trim()) return null;
+    const ganz = (x, max) => { const n = Number(x); return Number.isInteger(n) && n >= 1 && n <= max ? n : null; };
+    return {name:String(r.name).trim(), rang:ganz(r.rang, Zukunftsatlas.ANZAHL), klasse:ganz(r.klasse, 8),
+      extra:(Array.isArray(r.extra) ? r.extra : []).filter(e => Array.isArray(e) && e[1] !== '').map(([k, v]) => [String(k), String(v)])};
+  }
+  // Klasse als Zahl oder Text ("Klasse 3", "sehr hohe Chancen")
+  static klasseAus(text) {
+    const t = String(text ?? '').trim().toLowerCase();
+    const zahl = t.match(/^(?:klasse\s*)?([1-8])(?:\D|$)/);
+    if (zahl) return Number(zahl[1]);
+    const regeln = [[/sehr\s+hohe[sn]?\s+(zukunfts)?risik/, 8], [/hohe[sn]?\s+(zukunfts)?risik/, 7], [/leichte[sn]?\s+(zukunfts)?risik/, 6],
+      [/ausgeglichen/, 5], [/leichte[sn]?\s+(zukunfts)?chance/, 4], [/sehr\s+hohe[sn]?\s+(zukunfts)?chance/, 2], [/beste[sn]?\s+(zukunfts)?chance/, 1], [/hohe[sn]?\s+(zukunfts)?chance/, 3]];
+    const treffer = regeln.find(([re]) => re.test(t));
+    return treffer ? treffer[1] : null;
+  }
+  // Tabellentext (Tab, Semikolon oder Komma; Felder dürfen in Anführungszeichen stehen) in Zeilen zerlegen
+  static zerlege(text) {
+    const roh = String(text || '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+    const kopf = roh.split('\n').find(z => z.trim()) || '';
+    const trenner = kopf.includes('\t') ? '\t' : (kopf.split(';').length >= kopf.split(',').length ? ';' : ',');
+    const zeilen = []; let zeile = [], feld = '', inText = false;
+    for (let i = 0; i < roh.length; i++) {
+      const c = roh[i];
+      if (inText) {
+        if (c === '"' && roh[i + 1] === '"') { feld += '"'; i++; } else if (c === '"') inText = false; else feld += c;
+      } else if (c === '"' && feld === '') inText = true;
+      else if (c === trenner) { zeile.push(feld.trim()); feld = ''; }
+      else if (c === '\n') { zeile.push(feld.trim()); zeilen.push(zeile); zeile = []; feld = ''; }
+      else feld += c;
+    }
+    zeile.push(feld.trim()); zeilen.push(zeile);
+    return zeilen.filter(z => z.some(x => x !== ''));
+  }
+  // Spalten anhand der Überschriften vorschlagen (-1 = nicht gefunden)
+  static erkenne(kopf) {
+    const finde = (...muster) => { for (const re of muster) { const i = kopf.findIndex(k => re.test(k)); if (i >= 0) return i; } return -1; };
+    return {name:finde(/region/i, /kreis|stadt/i, /name/i),
+      rang:finde(/^(gesamt)?rang(\s*20\d\d)?$/i, /gesamtrang|rang.*(gesamt|2025)/i, /rang|platz/i),
+      klasse:finde(/zukunftsklasse|^klasse/i, /klasse|bewertung|kategorie|chancen/i)};
+  }
+  // zeilen inkl. Kopfzeile; spalten = {name, rang, klasse}. Alle übrigen Spalten bleiben als Zusatzwerte erhalten
+  static ausTabelle(zeilen, spalten) {
+    const kopf = zeilen[0] || [], genutzt = [spalten.name, spalten.rang, spalten.klasse];
+    const regionen = [], fehler = {ohneName:0, ohneBewertung:0, doppelt:0}, namen = new Set();
+    for (const z of zeilen.slice(1)) {
+      const r = Zukunftsatlas.pruefeRegion({name:z[spalten.name], rang:spalten.rang >= 0 ? parseInt(z[spalten.rang], 10) : null,
+        klasse:spalten.klasse >= 0 ? Zukunftsatlas.klasseAus(z[spalten.klasse]) : null,
+        extra:kopf.map((k, i) => genutzt.includes(i) ? null : [k, z[i] ?? '']).filter(Boolean)});
+      if (!r) { fehler.ohneName++; continue; }
+      if (r.rang == null && r.klasse == null) { fehler.ohneBewertung++; continue; }
+      if (namen.has(r.name)) { fehler.doppelt++; continue; }
+      namen.add(r.name); regionen.push(r);
+    }
+    return {regionen, fehler};
+  }
+  // Gleichnamige Einträge werden ersetzt, andere bleiben
+  uebernehme(neue) {
+    for (const r of neue) {
+      const i = this.regionen.findIndex(x => x.name === r.name);
+      if (i >= 0) this.regionen[i] = r; else this.regionen.push(r);
+    }
+    this.regionen.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }
+  finde(name) { return this.regionen.find(r => r.name === name) || null; }
+
+  // Namensvergleich: Grundname und Art (Landkreis oder Stadt), soweit erkennbar
+  static schluessel(name) {
+    let t = String(name || '').toLowerCase();
+    const art = /landkreis|\bkreis\b|-kreis|\blk\b|städteregion|region hannover|regionalverband/.test(t) ? 'kreis' : /stadt\)|,\s*(kreisfreie\s+)?stadt|kreisfrei|^stadt\s|\(sk\)|^sk\s/.test(t) ? 'stadt' : '';
+    t = t.replace(/\((landkreis|kreis|lk|stadt|kreisfreie stadt|sk)\)/g, ' ').replace(/,\s*(landkreis|kreisfreie stadt|stadt)\s*$/g, ' ')
+      .replace(/^(landkreis|kreisfreie stadt|landeshauptstadt|kreis|stadt|lk|sk)\s+/g, '').replace(/-kreis\b|\s+kreis\b/g, '')
+      .replace(/\ban der\b|\ba\.\s*d\.\s*/g, 'ad ').replace(/\bam main\b|\ba\.\s*m\.\s*/g, 'am ').replace(/[^a-zäöüß]/g, '');
+    return {grund:t, art};
+  }
+  // Passende Regionen zu den Angaben der Adresssuche. eindeutig = genau ein Treffer der richtigen Art
+  vorschlag(geo) {
+    if (!geo) return {treffer:[], eindeutig:null};
+    // Liegt die Adresse in einem Landkreis, nennt die Adresssuche ihn als "county"; sonst zählt die Stadt
+    const art = geo.kreis ? 'kreis' : 'stadt';
+    const gesucht = Zukunftsatlas.schluessel(geo.kreis || geo.stadt).grund;
+    if (!gesucht) return {treffer:[], eindeutig:null};
+    const treffer = this.regionen.filter(r => Zukunftsatlas.schluessel(r.name).grund === gesucht);
+    // Liste ohne Artangabe: Beim Kreis zählt nur der exakt gleiche Name (sonst könnte die gleichnamige Stadt gemeint sein).
+    // Bei einer Stadt ist der Eintrag ohne Zusatz die Stadt, wenn alle anderen Treffer Landkreise sind.
+    const passende = art === 'kreis'
+      ? treffer.filter(r => Zukunftsatlas.schluessel(r.name).art === 'kreis' || r.name.toLowerCase() === geo.kreis.toLowerCase())
+      : treffer.filter(r => Zukunftsatlas.schluessel(r.name).art !== 'kreis');
+    const eindeutig = passende.length === 1 ? passende[0] : null;
+    return {treffer, eindeutig};
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Adresssuche über Nominatim (OpenStreetMap). Nur auf Knopfdruck, ohne
+   Autovervollständigung, höchstens eine Anfrage je Sekunde.
+   --------------------------------------------------------------------- */
+class Adresssuche {
+  static URL = 'https://nominatim.openstreetmap.org/search';
+  static letzte = 0;
+  static async suche(adresse) {
+    const warte = Adresssuche.letzte + 1100 - Date.now();
+    Adresssuche.letzte = Date.now() + Math.max(0, warte);
+    if (warte > 0) await new Promise(f => setTimeout(f, warte));
+    const url = Adresssuche.URL + '?' + new URLSearchParams({format:'jsonv2', addressdetails:'1', countrycodes:'de', limit:'5', 'accept-language':'de', q:adresse});
+    const antwort = await fetch(url, {referrerPolicy:'strict-origin-when-cross-origin'});
+    if (!antwort.ok) throw new Error('Adresssuche nicht erreichbar (Status ' + antwort.status + ')');
+    return (await antwort.json()).map(t => Adresssuche.treffer(t, adresse)).filter(Boolean);
+  }
+  static treffer(t, adresse) {
+    const a = t.address || {}, lat = Number(t.lat), lon = Number(t.lon);
+    if (!Standort.gueltig(lat, lon)) return null;
+    return {adresse, lat, lon, anzeige:String(t.display_name || ''),
+      genauigkeit:a.house_number ? 'haus' : a.road ? 'strasse' : 'ort',
+      stadt:String(a.city || a.town || a.village || a.municipality || (t.addresstype === 'city' ? t.name : '') || ''),
+      kreis:String(a.county || ''), land:String(a.state || a.city || '')};
+  }
+}
+
+class Standort {
+  static GENAUIGKEIT = {haus:'hausgenau', strasse:'nur Straße (ohne Hausnummer)', ort:'nur Ort oder Stadtteil', hand:'von Hand gesetzt'};
+  // Grobe Grenzen Deutschlands
+  static gueltig(lat, lon) { return lat >= 47.2 && lat <= 55.2 && lon >= 5.8 && lon <= 15.1; }
+  // Importierte oder alte Daten prüfen
+  static normalisiere(g) {
+    if (!g || !Standort.gueltig(Number(g.lat), Number(g.lon))) return null;
+    const s = k => String(g[k] || '');
+    return {adresse:s('adresse'), lat:Number(g.lat), lon:Number(g.lon), anzeige:s('anzeige'),
+      genauigkeit:Standort.GENAUIGKEIT[g.genauigkeit] ? g.genauigkeit : 'ort', stadt:s('stadt'), kreis:s('kreis'), land:s('land')};
+  }
+  static veraltet(o) { return !!o.geo && o.geo.adresse !== o.ort.trim(); }
+  static genauGenug(g) { return !!g && g.genauigkeit !== 'ort'; }          // für die Mikrolage
+  // Hinweis, wenn das gefundene Bundesland nicht zur Eingabe passt
+  static landPasst(o) {
+    const g = o.geo, eintrag = BUNDESLAENDER[o.bundesland];
+    return !g || !g.land || !eintrag || g.land === eintrag[0];
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Umfeld aus OpenStreetMap (Overpass API): Luftlinien zu Versorgung und
+   möglichen Störquellen. Das Ergebnis wird am Objekt gespeichert.
+   --------------------------------------------------------------------- */
+class Umfeld {
+  static URL = 'https://overpass-api.de/api/interpreter';
+  // voll = bis zu dieser Entfernung volle Punkte, null_ = ab hier keine (dient zugleich als Suchradius)
+  static ZIELE = [
+    {k:'haltestelle', name:'Haltestelle (Bus, Tram)', gewicht:2.5, voll:300, null_:1000, filter:['[highway=bus_stop]', '[railway=tram_stop]'], passt:t => t.highway === 'bus_stop' || t.railway === 'tram_stop'},
+    {k:'bahn', name:'Bahnhof, S- oder U-Bahn', gewicht:1, voll:800, null_:2000, filter:['[railway~"^(station|halt|subway_entrance)$"]'], passt:t => /^(station|halt|subway_entrance)$/.test(t.railway || '')},
+    {k:'markt', name:'Supermarkt', gewicht:2, voll:500, null_:1500, filter:['[shop=supermarket]'], passt:t => t.shop === 'supermarket'},
+    {k:'schule', name:'Schule', gewicht:1, voll:800, null_:2000, filter:['[amenity=school]'], passt:t => t.amenity === 'school'},
+    {k:'kita', name:'Kita', gewicht:1, voll:500, null_:1500, filter:['[amenity=kindergarten]'], passt:t => t.amenity === 'kindergarten'},
+    {k:'medizin', name:'Arzt, Apotheke oder Klinik', gewicht:1, voll:800, null_:2000, filter:['[amenity~"^(doctors|pharmacy|clinic|hospital)$"]'], passt:t => /^(doctors|pharmacy|clinic|hospital)$/.test(t.amenity || '')},
+    {k:'gruen', name:'Park oder Wald', gewicht:1.5, voll:300, null_:1000, filter:['[leisure=park]', '[landuse=forest]', '[natural=wood]'], passt:t => t.leisure === 'park' || t.landuse === 'forest' || t.natural === 'wood'}
+  ];
+  // stufen = [bis Meter, Abzug von der Note]; Tunnel zählen nicht
+  static STOERER = [
+    {k:'autobahn', name:'Autobahn oder Schnellstraße', stufen:[[150, 1], [300, .5]], filter:['[highway~"^(motorway|trunk)$"]'], passt:t => /^(motorway|trunk)$/.test(t.highway || '')},
+    {k:'hauptstrasse', name:'Hauptverkehrsstraße', stufen:[[50, .5]], filter:['[highway=primary]'], passt:t => t.highway === 'primary'},
+    {k:'schiene', name:'Bahnstrecke', stufen:[[100, 1], [200, .5]], filter:['[railway=rail]'], passt:t => t.railway === 'rail' && !t.service},
+    {k:'industrie', name:'Industriegebiet', stufen:[[100, .5]], filter:['[landuse=industrial]'], passt:t => t.landuse === 'industrial'}
+  ];
+  static radius(art) { return art.null_ || art.stufen[art.stufen.length - 1][0]; }
+  static abfrage(lat, lon) {
+    const teile = [...Umfeld.ZIELE, ...Umfeld.STOERER].flatMap(a => a.filter.map(f => `nwr${f}(around:${Umfeld.radius(a)},${lat},${lon});`));
+    return `[out:json][timeout:40];(${teile.join('')});out tags geom;`;
+  }
+  // Abstand in Metern vom Punkt zu einem Element (Punkt, Linie oder Fläche; näherungsweise eben)
+  static abstand(lat, lon, el) {
+    const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540;
+    const xy = p => [(p.lon - lon) * kx, (p.lat - lat) * ky];
+    const strecke = ([ax, ay], [bx, by]) => {
+      const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+      const t = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0;
+      return Math.hypot(ax + t * dx, ay + t * dy);
+    };
+    // Liegt der Standort innerhalb einer geschlossenen Fläche?
+    const innen = ring => {
+      let drin = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i], [xj, yj] = ring[j];
+        if ((yi > 0) !== (yj > 0) && xi - yi * (xj - xi) / (yj - yi) > 0) drin = !drin;
+      }
+      return drin;
+    };
+    if (el.lat != null) return Math.hypot(...xy(el));
+    const linien = el.geometry ? [el.geometry] : (el.members || []).map(m => m.geometry || (m.lat != null ? [m] : null)).filter(Boolean);
+    let min = Infinity;
+    for (const roh of linien) {
+      const p = roh.filter(Boolean).map(xy);
+      if (!p.length) continue;
+      const flaeche = p.length > 3 && Math.hypot(p[0][0] - p[p.length - 1][0], p[0][1] - p[p.length - 1][1]) < 1;
+      const t = el.tags || {};
+      if (flaeche && (t.leisure || t.landuse || t.natural || t.amenity || t.shop) && innen(p)) return 0;
+      if (p.length === 1) min = Math.min(min, Math.hypot(...p[0]));
+      for (let i = 1; i < p.length; i++) min = Math.min(min, strecke(p[i - 1], p[i]));
+    }
+    return min;
+  }
+  // Nächster Abstand je Kategorie (null = im Suchradius nichts erfasst)
+  static auswerten(lat, lon, elemente) {
+    const werte = {};
+    for (const art of [...Umfeld.ZIELE, ...Umfeld.STOERER]) {
+      let min = Infinity;
+      for (const el of elemente) {
+        const t = el.tags || {};
+        if (!art.passt(t) || (art.stufen && (t.tunnel && t.tunnel !== 'no'))) continue;
+        min = Math.min(min, Umfeld.abstand(lat, lon, el));
+      }
+      werte[art.k] = min <= Umfeld.radius(art) ? Math.round(min) : null;
+    }
+    return werte;
+  }
+  static async laden(geo) {
+    const antwort = await fetch(Umfeld.URL, {method:'POST', body:new URLSearchParams({data:Umfeld.abfrage(geo.lat, geo.lon)}), referrerPolicy:'strict-origin-when-cross-origin'});
+    if (!antwort.ok) throw new Error(antwort.status === 429 || antwort.status === 504 ? 'Der Umfeld-Dienst ist gerade ausgelastet. Bitte in einer Minute erneut versuchen.' : 'Umfeld-Dienst nicht erreichbar (Status ' + antwort.status + ')');
+    const d = await antwort.json();
+    // Bei Zeitüberschreitung liefert der Dienst unvollständige Daten mit einem Hinweis
+    if (!Array.isArray(d.elements) || /error|timed out/i.test(d.remark || '')) throw new Error('Der Umfeld-Dienst hat unvollständig geantwortet. Bitte erneut versuchen.');
+    return {datum:new Date().toISOString().slice(0, 10), lat:geo.lat, lon:geo.lon, werte:Umfeld.auswerten(geo.lat, geo.lon, d.elements)};
+  }
+  // Gilt die gespeicherte Abfrage noch für den Standort?
+  static aktuell(o) { return !!(o.umfeld && o.umfeld.werte && o.geo && o.umfeld.lat === o.geo.lat && o.umfeld.lon === o.geo.lon); }
+}
+
+/* ---------------------------------------------------------------------
+   Begründete Empfehlungen zu Makro- und Mikrolage. Die App ändert deine
+   Noten nie selbst; übernommen wird nur auf Knopfdruck.
+   --------------------------------------------------------------------- */
+class Lagebewertung {
+  static meter(m) { return m >= 1000 ? Fmt.num(m / 1000, 1) + ' km' : Math.round(m / 10) * 10 + ' m'; }
+
+  static makro(o, region, stand) {
+    if (!region) return null;
+    const n = Zukunftsatlas.ANZAHL, gruende = [], pruefen = [];
+    let note = null, grundlage = '';
+    if (region.klasse) {
+      note = Zukunftsatlas.NOTE[region.klasse]; grundlage = 'Zukunftsklasse';
+      gruende.push(`Zukunftsklasse ${region.klasse} von 8: „${Zukunftsatlas.KLASSEN[region.klasse]}“.`);
+    }
+    if (region.rang) {
+      const anteil = region.rang / n * 100;
+      gruende.push(`Rang ${region.rang} von ${n}: ${anteil <= 50 ? `unter den besten ${Math.ceil(anteil)} %` : `unter den schwächsten ${Math.ceil((n - region.rang + 1) / n * 100)} %`} der Kreise und kreisfreien Städte.`);
+      if (note == null) {                                  // ohne Klasse: Fünftel der Rangliste
+        note = 5 - Math.min(4, Math.floor((region.rang - 1) / (n / 5))); grundlage = 'Rang (Fünftel der Rangliste, ungenauer als die Klasse)';
+      }
+    }
+    // Passen die eigenen Annahmen zur Einschätzung?
+    const k = region.klasse, miete = o.mietsteigerung || 0, wert = o.wertsteigerung || 0;
+    if (k >= 6 && (wert > 1 || miete > 1)) pruefen.push(`Du rechnest mit ${Fmt.pct(wert, 1)} Wert- und ${Fmt.pct(miete, 1)} Mietsteigerung, der Atlas sieht überwiegend Risiken. Rechne zusätzlich mit 0 % und prüfe Leerstand und Mietausfall.`);
+    if (k && k <= 2 && (wert > 3 || miete > 3)) pruefen.push('Auch bei sehr guten Aussichten sind deine Steigerungen hoch. Prüfe sie an örtlichen Marktdaten.');
+    const faktor = Rechner.kennzahlen(o).faktor;
+    if (k && k <= 2 && faktor > 27) pruefen.push(`Kaufpreisfaktor ${Fmt.num(faktor)}: Die guten Aussichten sind möglicherweise schon im Preis enthalten.`);
+    if (k >= 6 && faktor != null && faktor < 18) pruefen.push(`Der niedrige Kaufpreisfaktor ${Fmt.num(faktor)} kann das höhere Risiko der Region widerspiegeln.`);
+    pruefen.push('Der Atlas bewertet den ganzen Kreis oder die ganze Stadt nach Wirtschaft und Demografie. Er ist keine Prognose für Immobilienpreise oder Mieten. Prüfe zusätzlich Bevölkerungsprognose, Mietspiegel, Leerstand und Neubau vor Ort.');
+    return {note, gruende, pruefen, grundlage, stand, extra:region.extra, name:region.name};
+  }
+
+  static mikro(o) {
+    if (!Umfeld.aktuell(o) || !Standort.genauGenug(o.geo)) return null;
+    const w = o.umfeld.werte, staerken = [], schwaechen = [], luecken = [];
+    let punkte = 0, gesamt = 0;
+    for (const z of Umfeld.ZIELE) {
+      const m = w[z.k], anteil = m == null ? 0 : Math.max(0, Math.min(1, (z.null_ - m) / (z.null_ - z.voll)));
+      punkte += z.gewicht * anteil; gesamt += z.gewicht;
+      if (m == null) { schwaechen.push(`${z.name}: im Umkreis von ${Lagebewertung.meter(z.null_)} nichts erfasst.`); luecken.push(z.name); }
+      else if (anteil >= .75) staerken.push(`${z.name} in ${Lagebewertung.meter(m)}.`);
+      else if (anteil <= .35) schwaechen.push(`${z.name} erst in ${Lagebewertung.meter(m)}.`);
+      else staerken.push(`${z.name} in ${Lagebewertung.meter(m)} (mittlere Entfernung).`);
+    }
+    let abzug = 0;
+    const abzuege = [];
+    for (const s of Umfeld.STOERER) {
+      const m = w[s.k]; if (m == null) continue;
+      const stufe = s.stufen.find(([bis]) => m <= bis);
+      if (stufe) { abzug += stufe[1]; abzuege.push(`${s.name} in ${Lagebewertung.meter(m)} (Abzug ${Fmt.num(stufe[1], 1)}).`); }
+    }
+    const basis = 1 + 4 * punkte / gesamt, roh = Math.max(1, Math.min(5, basis - abzug));
+    const pruefen = ['Entfernungen sind Luftlinien; Fußwege können deutlich länger sein. Taktung von Bus und Bahn ist nicht berücksichtigt.',
+      'Vor Ort prüfen (zu verschiedenen Tageszeiten): tatsächlicher Lärm, Zustand der Nachbarschaft, Leerstand, Parken, Besonnung, geplante Bauvorhaben, Hochwasser- und Starkregengefahr.'];
+    if (luecken.length) pruefen.unshift(`„Nichts erfasst“ heißt nicht sicher „nicht vorhanden“: OpenStreetMap kann Lücken haben. Bitte prüfen: ${luecken.join(', ')}.`);
+    return {note:Math.round(roh), roh, basis, abzug, staerken, schwaechen, abzuege, pruefen, datum:o.umfeld.datum};
+  }
+  static METHODE = [
+    'Makrolage (Regel der App, nicht von Prognos): Klasse 1–2 → Note 5, Klasse 3–4 → 4, Klasse 5 → 3, Klasse 6 → 2, Klasse 7–8 → 1. Fehlt die Klasse, zählt das Fünftel des Rangs.',
+    'Mikrolage (Faustformel der App): Je Versorgungsziel volle Punkte bis zur ersten Entfernung, danach linear bis null. Haltestelle 300–1.000 m (Gewicht 2,5), Supermarkt 500–1.500 m (2), Park oder Wald 300–1.000 m (1,5), Bahnhof 800–2.000 m, Schule 800–2.000 m, Kita 500–1.500 m, Medizin 800–2.000 m (je 1). Note = 1 + 4 × Punkteanteil minus Abzüge, gerundet, 1 bis 5.',
+    'Abzüge: Autobahn oder Schnellstraße bis 150 m 1,0, bis 300 m 0,5; Bahnstrecke bis 100 m 1,0, bis 200 m 0,5; Hauptverkehrsstraße bis 50 m 0,5; Industriegebiet bis 100 m 0,5.',
+    'Die Formel bevorzugt dicht bebaute Lagen. Ruhige ländliche Lagen schneiden schlechter ab, auch wenn sie für dich passen.'
+  ];
+}
+
+/* ---------------------------------------------------------------------
+   Deutschlandkarte mit Leaflet und Kacheln von OpenStreetMap
+   --------------------------------------------------------------------- */
+class Karte {
+  static KACHELN = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  static MITTE = [51.16, 10.45];
+  constructor() { this.karte = null; }
+  static verfuegbar() { return typeof L !== 'undefined'; }                     // offline fehlt die Bibliothek
+  entfernen() { if (this.karte) { this.karte.remove(); this.karte = null; } }
+  // objekte mit Standort; aktiv wird hervorgehoben. beiWahl(id) beim Tippen auf einen Punkt, beiKlick(lat, lon) beim Setzen
+  zeige(element, objekte, aktivId, beiWahl, beiKlick) {
+    this.entfernen();
+    if (!element || !Karte.verfuegbar()) return false;
+    this.karte = L.map(element, {scrollWheelZoom:false});
+    L.tileLayer(Karte.KACHELN, {maxZoom:19, referrerPolicy:'strict-origin-when-cross-origin',
+      attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende'}).addTo(this.karte);
+    this.karte.setView(Karte.MITTE, 6);
+    const farbe = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    for (const o of objekte.filter(x => x.geo)) {
+      const aktiv = o.id === aktivId;
+      L.circleMarker([o.geo.lat, o.geo.lon], {radius:aktiv ? 10 : 7, color:'#fff', weight:2, fillOpacity:1, fillColor:aktiv ? '#c4332f' : '#0e5563'})
+        .bindTooltip(esc(o.name)).on('click', () => beiWahl(o.id)).addTo(this.karte);
+    }
+    if (beiKlick) this.karte.on('click', e => beiKlick(e.latlng.lat, e.latlng.lng));
+    return true;
+  }
+  deutschland() { if (this.karte) this.karte.setView(Karte.MITTE, 6); }
+  zoomAuf(geo) { if (this.karte && geo) this.karte.setView([geo.lat, geo.lon], geo.genauigkeit === 'ort' ? 12 : 15); }
+}
+
+/* =====================================================================
+   LAGE-ANSICHT: Texte und Tabellen für Bildschirm und PDF
+   ===================================================================== */
+class LageAnsicht {
+  static liste(titel, punkte) { return punkte.length ? `<h4>${titel}</h4><ul>${punkte.map(t => `<li>${t}</li>`).join('')}</ul>` : ''; }
+  // Knopf zum Übernehmen der vorgeschlagenen Note
+  static uebernahme(feld, note, bisher, druck) {
+    const text = i => `${i} – ${(feld === 'lageMakro' ? OPT_MAKRO : OPT_MIKRO).find(x => x[0] === i)[1].replace(/^\d\s*[–-]\s*/, '')}`;
+    return `<p><strong>Empfehlung: ${text(note)}</strong><br><span class="${druck ? 'meta' : 'sub'}">Deine Eingabe: ${text(bisher)}</span></p>`
+      + (druck || note === bisher ? '' : `<button class="btn primary" data-action="lage-uebernehmen" data-id="${feld}:${note}">Empfehlung übernehmen</button>`);
+  }
+  static makro(o, b, druck = false) {
+    if (!b) return '<p>Noch keine Region zugeordnet. Importiere dafür Atlas-Daten oder trage deine Region ein und wähle sie aus.</p>';
+    const extra = b.extra.length ? `<h4>Weitere Werte aus deiner Tabelle</h4>${PdfBericht.prototype.tabelle(b.extra.map(([k, v]) => [esc(k), esc(v)]))}<p class="${druck ? 'meta' : 'sub'}">Unverändert übernommen und nicht in die Empfehlung eingerechnet.</p>` : '';
+    return `<p>${esc(b.name)} · Zukunftsatlas ${esc(b.stand)}</p>`
+      + (b.note ? LageAnsicht.uebernahme('lageMakro', b.note, o.lageMakro, druck) + `<p class="${druck ? 'meta' : 'sub'}">Grundlage: ${b.grundlage}.</p>` : '')
+      + LageAnsicht.liste('Begründung', b.gruende) + LageAnsicht.liste('Beachten', b.pruefen) + extra;
+  }
+  static mikro(o, b, druck = false) {
+    if (!b) return o.geo && !Standort.genauGenug(o.geo)
+      ? '<p><strong>Keine Empfehlung:</strong> Der Standort ist nur auf Ort oder Stadtteil genau. Ergänze Straße und Hausnummer oder setze den Punkt auf der Karte.</p>'
+      : '<p>Noch nicht geprüft. Verorte zuerst die Adresse und lade dann das Umfeld.</p>';
+    const werte = PdfBericht.prototype.tabelle([...Umfeld.ZIELE, ...Umfeld.STOERER].map(a => {
+      const m = o.umfeld.werte[a.k];
+      return [a.name, m == null ? `nichts bis ${Lagebewertung.meter(Umfeld.radius(a))}` : Lagebewertung.meter(m)];
+    }), ['Nächste Entfernung (Luftlinie)', '']);
+    return LageAnsicht.uebernahme('lageMikro', b.note, o.lageMikro, druck)
+      + `<p class="${druck ? 'meta' : 'sub'}">Versorgung ${Fmt.num(b.basis, 1)}, Abzüge ${Fmt.num(b.abzug, 1)}, ergibt ${Fmt.num(b.roh, 1)} von 5. Datenabruf ${new Date(b.datum).toLocaleDateString('de-DE')}, © OpenStreetMap-Mitwirkende.${o.geo.genauigkeit === 'strasse' ? ' <b>Standort nur straßengenau:</b> Entfernungen können abweichen.' : ''}</p>`
+      + LageAnsicht.liste('Das spricht dafür', b.staerken) + LageAnsicht.liste('Das spricht dagegen', b.schwaechen) + LageAnsicht.liste('Mögliche Störquellen', b.abzuege)
+      + LageAnsicht.liste('Noch prüfen', b.pruefen) + werte;
+  }
+  // PDF-Abschnitt
+  static druck(o, atlas) {
+    const g = o.geo;
+    return `<h2>Lage</h2><p>${esc(o.ort || '–')}${g ? ` · verortet (${Standort.GENAUIGKEIT[g.genauigkeit]}): ${g.lat.toFixed(5)}, ${g.lon.toFixed(5)}` : ' · nicht verortet'}${Standort.veraltet(o) ? ' · <b>Die Adresse wurde nach dem Verorten geändert.</b>' : ''}</p>
+      <h4>Makrolage</h4>${LageAnsicht.makro(o, Lagebewertung.makro(o, atlas.finde(o.atlasRegion), atlas.stand), true)}
+      <h4>Mikrolage</h4>${LageAnsicht.mikro(o, Lagebewertung.mikro(o), true)}<ul class="meta">${Lagebewertung.METHODE.map(t => `<li>${t}</li>`).join('')}</ul>`;
+  }
+}
+
+/* =====================================================================
+   CASHFLOW-VERLAUF: Monatswerte je Jahr und Kontobewegung je Monat.
+   Rechnet nichts neu, sondern liest die Zeitrechnung der Prognose aus.
+   ===================================================================== */
+class CashflowVerlauf {
+  // Durchschnitt je Monat und Kalenderjahr. Teiljahre werden durch ihre Monate geteilt
+  static jahre(p) {
+    let summe = 0;
+    return p.reihe.map(r => {
+      const monate = Math.min(p.ende, r.jahr * 12 + 12) - Math.max(p.beginn, r.jahr * 12), je = v => v / monate;
+      const einmalig = r.sonder + r.massnahmen + (r.gutachten || 0), vor = r.cfVor, nach = vor - r.steuer, gesamt = nach - einmalig;
+      summe += gesamt;
+      return {jahr:r.jahr, monate, miete:je(r.miete), kosten:je(r.kostenGezahlt), zinsen:je(r.zinsen), tilgung:je(r.tilgung),
+        vor:je(vor), steuer:je(-r.steuer), nach:je(nach), einmalig:je(einmalig), gesamt:je(gesamt), imJahr:gesamt, summe};   // steuer: + = Erstattung
+    });
+  }
+  // Kurzfazit aus den vollen Jahren (regelmäßiger Cashflow nach Steuern)
+  static fazit(zeilen) {
+    const voll = zeilen.filter(z => z.monate === 12);
+    if (!voll.length) return null;
+    const tief = voll.reduce((a, z) => z.nach < a.nach ? z : a), hoch = voll.reduce((a, z) => z.nach > a.nach ? z : a);
+    // erstes Jahr, ab dem alle weiteren vollen Jahre im Plus sind
+    let abPlus = null;
+    for (let i = voll.length - 1; i >= 0 && voll[i].nach >= 0; i--) abPlus = voll[i].jahr;
+    return {erstes:voll[0], tief, hoch, abPlus, positiv:voll.filter(z => z.nach >= 0).length, anzahl:voll.length};
+  }
+  // Letztes Jahr, in dem noch Geld fließt (die letzte Steuer kommt nach dem Verkauf)
+  static letztesJahr(p) { return Monat.jahr(Math.max(p.ende - 1, ...p.monate.keys())); }
+  // Was in jedem Monat eines Jahres tatsächlich fließt; Steuer im Monat der Zahlung
+  static monate(o, p, jahr) {
+    const steuer = new Map();
+    for (const r of p.reihe) {
+      const m = Zeitrechnung.steuerMonat(o, r.jahr);
+      steuer.set(m, (steuer.get(m) || 0) - r.steuer - r.steuerVerkauf);
+    }
+    const zeilen = [];
+    for (let m = Math.max(p.beginn, jahr * 12); m < jahr * 12 + 12; m++) {
+      if (m >= p.ende && !p.monate.get(m)) continue;
+      const konto = p.monate.get(m) || 0, s = steuer.get(m) || 0;
+      zeilen.push({monat:m, ohne:konto - s, steuer:s, konto});
+    }
+    return zeilen;
+  }
+}
+
+/* =====================================================================
+   CASHFLOW-ANSICHT: Karte in der Analyse und Tabelle im PDF
+   ===================================================================== */
+class CashflowAnsicht {
+  constructor(o, p) { this.o = o; this.p = p; this.selbst = Nutzung.selbst(o); this.zeilen = CashflowVerlauf.jahre(p); }
+  static zahl(v) { return `<span class="${Math.round(v) < 0 ? 'minus' : ''}">${Fmt.eur(Math.abs(v) < .5 ? 0 : v)}</span>`; }
+  tabelle(zeilen, kopf) { return PdfBericht.prototype.tabelle(zeilen, kopf); }
+  jahrText(z) { return z.monate === 12 ? String(z.jahr) : `${z.jahr} <small>(${z.monate} Mon.)</small>`; }
+  fazitText() {
+    const f = CashflowVerlauf.fazit(this.zeilen);
+    if (!f) return '';
+    const e = v => Fmt.eur(v);
+    return `Erstes volles Jahr (${f.erstes.jahr}): <b>${e(f.erstes.nach)}</b> im Monat. Niedrigster Wert: ${e(f.tief.nach)} (${f.tief.jahr}), höchster: ${e(f.hoch.nach)} (${f.hoch.jahr}). `
+      + `${f.positiv} von ${f.anzahl} vollen Jahren sind ${this.selbst ? 'günstiger als Mieten' : 'im Plus'}. `
+      + (f.abPlus == null ? `Am Ende ${this.selbst ? 'zahlst du weiter mehr als zur Miete' : 'bleibt der Cashflow im Minus'}.` : f.abPlus === f.erstes.jahr ? '' : `Ab ${f.abPlus} bleibt der Wert durchgehend ${this.selbst ? 'günstiger als Mieten' : 'im Plus'}.`);
+  }
+  // Kurze Tabelle: das Wesentliche, passt auch aufs Handy
+  kurz() {
+    const z = CashflowAnsicht.zahl;
+    return this.tabelle(this.zeilen.map(r => [this.jahrText(r), z(r.vor), z(r.steuer), z(r.nach), z(r.gesamt)]),
+      ['Jahr', 'vor Steuer', 'Steuer', 'nach Steuer', 'mit Einmal­zahlungen']);
+  }
+  // Zusammensetzung und Summen
+  lang() {
+    const z = CashflowAnsicht.zahl;
+    return this.tabelle(this.zeilen.map(r => [this.jahrText(r), z(r.miete), z(-r.kosten), z(-r.zinsen), z(-r.tilgung), z(-r.einmalig), z(r.imJahr), z(r.summe)]),
+      ['Jahr', this.selbst ? 'Ersparte Miete / Mon.' : 'Miete / Mon.', 'Kosten / Mon.', 'Zinsen / Mon.', 'Tilgung / Mon.', 'Einmal / Mon.', 'Summe im Jahr', 'Aufgelaufen']);
+  }
+  erklaerung() {
+    return `Werte je Monat (Durchschnitt des Kalenderjahres). „vor Steuer“ = ${this.selbst ? 'ersparte Miete' : 'Miete'} minus laufende Kosten, Zinsen und Tilgung. `
+      + `„Steuer“: plus = ${this.selbst ? 'Steuervorteil' : 'Erstattung'}, minus = Nachzahlung, dem Jahr zugeordnet, für das sie entsteht${this.selbst ? '' : ', ohne Steuer auf den Verkaufsgewinn'}. `
+      + '„Mit Einmalzahlungen“ zieht zusätzlich Sondertilgungen und später bezahlte Maßnahmen ab. Eigenkapital und Verkauf sind nicht enthalten.';
+  }
+  monatsTabelle(jahr) {
+    const z = CashflowAnsicht.zahl, zeilen = CashflowVerlauf.monate(this.o, this.p, jahr);
+    const sum = k => zeilen.reduce((a, r) => a + r[k], 0);
+    return this.tabelle([...zeilen.map(r => [Monat.text(r.monat), z(r.ohne), z(r.steuer), z(r.konto)]),
+      ['<b>Summe</b>', z(sum('ohne')), z(sum('steuer')), `<b>${z(sum('konto'))}</b>`]], ['Monat', 'ohne Steuer', 'Steuer', 'auf dem Konto']);
+  }
+  // Karte für den Bildschirm; jahr = gewähltes Jahr der Monatsansicht
+  karte(jahr, breite) {
+    const d = new SvgDiagramm(breite, SvgDiagramm.BILDSCHIRM), r = this.zeilen;
+    const diagramm = d.linien('Cashflow je Monat nach Jahren', r.map(x => x.jahr),
+      [{name:'nach Steuer', werte:r.map(x => x.nach), farbe:'a'}, {name:'vor Steuer', werte:r.map(x => x.vor), farbe:'b', strich:true}], v => Fmt.eur(v));
+    const von = Monat.jahr(this.p.beginn), bis = CashflowVerlauf.letztesJahr(this.p);
+    const wahl = Array.from({length:bis - von + 1}, (_, i) => von + i).map(j => `<option value="${j}"${j === jahr ? ' selected' : ''}>${j}</option>`).join('');
+    return `<div class="card cashflow"><h2>${this.selbst ? 'Entwicklung gegenüber Mieten je Monat' : 'Entwicklung des Cashflows je Monat'}</h2>
+      <p>${this.fazitText()}</p>${diagramm}
+      <div class="scroll hoch">${this.kurz()}</div><small class="fine">${this.erklaerung()}</small>
+      <details><summary class="sub">Zusammensetzung und Summen je Jahr</summary><div class="scroll">${this.lang()}</div></details>
+      <details id="cfDetails"><summary class="sub">Kontobewegung Monat für Monat</summary>
+        <div class="fld"><label for="cfJahr">Jahr</label><select id="cfJahr">${wahl}</select></div>
+        <div class="scroll" id="cfMonate">${this.monatsTabelle(jahr)}</div>
+        <small class="fine">So fließt das Geld wirklich: Die Steuer eines Jahres kommt gesammelt ${Math.max(0, Math.round(this.o.steuerMonate ?? 7))} Monate nach Jahresende. In den übrigen Monaten siehst du den Betrag ohne Steuer. Deshalb kann ein im Jahresmittel positiver Cashflow in den meisten Monaten negativ sein.</small></details></div>`;
+  }
+  druck() {
+    return `<h2>${this.selbst ? 'Entwicklung gegenüber Mieten je Monat' : 'Entwicklung des Cashflows je Monat'}</h2><p>${this.fazitText()}</p>${this.kurz()}<p class="meta">${this.erklaerung()}</p>`;
+  }
+}
+
+/* =====================================================================
+   FESTZINS-RECHNER: Festgeld, Tagesgeld oder Anleihe bis zur Fälligkeit
+   Rechnet Monat für Monat. Steuer: Abgeltungsteuer mit Soli und
+   Kirchensteuer, abzüglich Sparer-Pauschbetrag je Laufjahr.
+   ===================================================================== */
+class Festzins {
+  static standard() {
+    return {betrag:10000, sparrate:0, zins:3, jahre:5, gutschrift:'jaehrlich', inflation:2, veranlagung:'einzel', kirchensteuer:'', freibetrag:null};
+  }
+  static freibetrag(a) { return a.freibetrag != null ? a.freibetrag : (a.veranlagung === 'zusammen' ? 2000 : 1000); }
+  static monate(a) { return Math.max(1, Math.min(600, Math.round((Number(a.jahre) || 0) * 12))); }
+
+  // Eine Rechnung, mit oder ohne Steuer. Liefert Jahreszeilen, Summen und die Zahlungsreihe für die Rendite
+  static simuliere(a, mitSteuer) {
+    const n = Festzins.monate(a), r = (Number(a.zins) || 0) / 100, rate = Math.max(0, Number(a.sparrate) || 0);
+    const person = Etf.person({veranlagung:a.veranlagung, kirchensteuer:a.kirchensteuer}), frei = Festzins.freibetrag(a);
+    const fluesse = new Array(n + 1).fill(0), jahre = [];
+    let stand = Math.max(0, Number(a.betrag) || 0), aufgelaufen = 0, eingezahlt = 0, zinsen = 0, steuer = 0;
+    let jahrZins = 0, jahrSteuerBezahlt = 0, zeileZins = 0, zeileSteuer = 0;
+    fluesse[0] -= stand; eingezahlt += stand;
+    for (let m = 0; m < n; m++) {
+      if (rate) { stand += rate; eingezahlt += rate; fluesse[m] -= rate; }       // Sparrate zu Monatsbeginn
+      const monatsZins = stand * r / 12;
+      const jahresEnde = m % 12 === 11 || m === n - 1;
+      const gutschrift = a.gutschrift === 'monatlich' || jahresEnde;
+      aufgelaufen += monatsZins;
+      if (gutschrift) {
+        const brutto = aufgelaufen; aufgelaufen = 0;
+        jahrZins += brutto;
+        // Steuer auf das bisher im Laufjahr Gutgeschriebene, abzüglich schon gezahlter Steuer
+        const gesamt = mitSteuer ? Etf.steuer(Math.max(0, jahrZins - frei), person, 0) : 0, s = gesamt - jahrSteuerBezahlt;
+        jahrSteuerBezahlt = gesamt;
+        const netto = brutto - s;
+        zinsen += brutto; steuer += s; zeileZins += brutto; zeileSteuer += s;
+        if (a.gutschrift === 'ausgezahlt') fluesse[m + 1] += netto; else stand += netto;   // ausgezahlt: Zinsen fließen jährlich aufs Konto
+      }
+      if (jahresEnde) {
+        jahre.push({jahr:Math.floor(m / 12) + 1, eingezahlt, zinsen:zeileZins, steuer:zeileSteuer, stand});
+        zeileZins = 0; zeileSteuer = 0; jahrZins = 0; jahrSteuerBezahlt = 0;
+      }
+    }
+    fluesse[n] += stand;
+    return {n, jahre, eingezahlt, zinsen, steuer, stand, fluesse};
+  }
+  // Jahresrendite aus den Zahlungen (monatlicher interner Zinsfuß), in Prozent
+  static rendite(fluesse) {
+    const wert = q => fluesse.reduce((s, f, t) => s + f / Math.pow(1 + q, t), 0);
+    if (!fluesse.some(f => f < 0)) return null;
+    let lo = -.2, hi = 1;
+    for (let i = 0; i < 200; i++) { const mid = (lo + hi) / 2; if (wert(mid) > 0) lo = mid; else hi = mid; }
+    return (Math.pow(1 + (lo + hi) / 2, 12) - 1) * 100;
+  }
+  static auswerten(a) {
+    const o = Festzins.simuliere(a, false), m = Festzins.simuliere(a, true), n = m.n;
+    const ausgezahlt = a.gutschrift === 'ausgezahlt';
+    // Bei Auszahlung liegen die Zinsen auf dem Konto: Vermögen = Anlage + ausgezahlte Nettozinsen
+    const endNetto = ausgezahlt ? m.stand + (m.zinsen - m.steuer) : m.stand, endBrutto = ausgezahlt ? o.stand + o.zinsen : o.stand;
+    const abzinsen = (Number(a.inflation) || 0) / 100, real = endNetto / Math.pow(1 + abzinsen, n / 12);
+    const nominal = Festzins.rendite(m.fluesse), vorSteuer = Festzins.rendite(o.fluesse);
+    return {n, jahre:m.jahre, eingezahlt:m.eingezahlt, zinsenBrutto:m.zinsen, steuer:m.steuer, zinsenNetto:m.zinsen - m.steuer, endNetto, endBrutto, real,
+      nominal, vorSteuer, realRendite:nominal == null ? null : ((1 + nominal / 100) / (1 + abzinsen) - 1) * 100, ausgezahlt};
+  }
+}
+
+const FELDER_FEST = [
+  {k:'betrag', l:'Anlagebetrag', u:'€', t:'number', r:true, i:'Einmalige Anlage zu Beginn.'},
+  {k:'sparrate', l:'Monatliche Sparrate', u:'€', t:'number', r:true, h:'0 = nur Einmalanlage', i:'Wird jeden Monat zu Monatsbeginn zum gleichen Zinssatz angelegt, zum Beispiel bei einem Tagesgeld. Ein klassisches Festgeld hat meist keine laufenden Einzahlungen.'},
+  {k:'zins', l:'Zinssatz', u:'% p. a.', t:'number', r:true, i:'Nominaler Jahreszins laut Angebot, fest für die gesamte Laufzeit.'},
+  {k:'jahre', l:'Laufzeit', u:'Jahre', t:'number', r:true, h:'höchstens 50, auch Bruchteile wie 1,5', i:'Am Ende werden alle Zinsen gutgeschrieben und das Geld steht zur Verfügung.'},
+  {k:'gutschrift', l:'Zinsen', t:'select', r:true, o:[
+    ['jaehrlich','jährlich gutgeschrieben und weiter verzinst','Zinsen werden am Ende jedes Laufjahres dem Guthaben zugeschlagen und tragen danach selbst Zinsen (Zinseszins).'],
+    ['monatlich','monatlich gutgeschrieben und weiter verzinst','Zinsen werden jeden Monat zugeschlagen. Der Zinssatz gilt je Monat als ein Zwölftel.'],
+    ['ausgezahlt','jährlich ausgezahlt','Die Zinsen gehen jährlich aufs Verrechnungskonto und werden nicht weiter verzinst. Das Vermögen am Ende ist die Anlage plus die ausgezahlten Zinsen.']],
+    i:'Die Zinsgutschrift bestimmt, ob Zinseszins entsteht.'},
+  {k:'inflation', l:'Inflation', u:'% p. a.', t:'number', r:true, i:'Nur für den Wert in heutiger Kaufkraft.'}
+];
+const FELDER_FEST_STEUER = [
+  {k:'veranlagung', l:'Veranlagung', t:'select', r:true, o:[['einzel','Einzelveranlagung','Sparer-Pauschbetrag 1.000 €.'],['zusammen','Zusammenveranlagung','Sparer-Pauschbetrag 2.000 €.']], i:'Bestimmt den Sparer-Pauschbetrag, falls du unten keinen eigenen Wert einträgst.'},
+  {k:'kirchensteuer', l:'Kirchensteuer', t:'select', r:true, o:[['','Keine','Ohne Kirchensteuer.'],['8','8 % (Bayern, Baden-Württemberg)','Mindert die Abgeltungsteuer nach der Formel in § 32d.'],['9','9 % (übrige Länder)','Mindert die Abgeltungsteuer nach der Formel in § 32d.']], i:'Ohne Kirchensteuer beträgt die Steuer 26,375 % (25 % plus Soli).'},
+  {k:'freibetrag', l:'Verfügbarer Sparer-Pauschbetrag', u:'€ / Jahr', t:'number', opt:true, r:true, h:'leer = 1.000 € bzw. 2.000 €', i:'Der Teil des Pauschbetrags, der für diese Anlage frei ist. Nutzt du ihn schon für andere Anlagen, trage den Rest ein. Die Rechnung setzt ihn je Laufjahr an.'}
+];
+
+/* =====================================================================
+   FESTZINS-ANSICHT: Ergebnisse für Bildschirm und PDF
+   ===================================================================== */
+class FestzinsAnsicht {
+  constructor(a, farben, breite) { this.a = a; this.d = new SvgDiagramm(breite, farben); }
+  kpi(l, v, cls = '', s = '') { return App.prototype.kpi(l, v, cls, s); }
+  tabelle(zeilen, kopf) { return PdfBericht.prototype.tabelle(zeilen, kopf); }
+  seite(druck = false) {
+    const a = this.a, r = Festzins.auswerten(a), e = Fmt.eur, z = r.jahre;
+    const real = r.endNetto >= 0 ? r.real : 0;
+    const diagramm = this.d.linien('Entwicklung des Guthabens', [0].concat(z.map(x => x.jahr)), [
+      {name:'Guthaben nach Steuern', werte:[Math.max(0, Number(a.betrag) || 0)].concat(z.map(x => r.ausgezahlt ? x.stand + z.filter(y => y.jahr <= x.jahr).reduce((s, y) => s + y.zinsen - y.steuer, 0) : x.stand)), farbe:'a'},
+      {name:'Eingezahlt', werte:[Math.max(0, Number(a.betrag) || 0)].concat(z.map(x => x.eingezahlt)), farbe:'c', strich:true}]);
+    const kpis = `<div class="kpis">${this.kpi('Vermögen nach Steuern', e(r.endNetto), '', `nach ${Fmt.num(r.n / 12, r.n % 12 ? 1 : 0)} Jahren`)}${
+      this.kpi('Zinsen nach Steuern', e(r.zinsenNetto), r.zinsenNetto >= 0 ? 'good' : '', `vor Steuern ${e(r.zinsenBrutto)}`)}${
+      this.kpi('Steuern', e(r.steuer), '', r.steuer ? `${Fmt.pct(r.steuer / r.zinsenBrutto * 100, 1)} der Zinsen` : 'Pauschbetrag deckt die Zinsen')}${
+      this.kpi('Rendite nach Steuern', r.nominal == null ? '–' : Fmt.pct(r.nominal) + ' p. a.', '', r.vorSteuer == null ? '' : `vor Steuern ${Fmt.pct(r.vorSteuer)} p. a.`)}${
+      this.kpi('In heutiger Kaufkraft', e(real), '', r.realRendite == null ? '' : `reale Rendite ${Fmt.pct(r.realRendite)} p. a.`)}</div>`;
+    const tab = this.tabelle(z.map(x => [x.jahr, e(x.eingezahlt), e(x.zinsen), e(-x.steuer), e(x.stand)]),
+      ['Laufjahr', 'Eingezahlt', 'Zinsen', 'Steuer', r.ausgezahlt ? 'Anlage' : 'Guthaben']);
+    const hinweis = `${r.ausgezahlt ? 'Die Zinsen werden jährlich ausgezahlt; „Vermögen“ ist die Anlage plus die ausgezahlten Zinsen nach Steuern. ' : ''}`
+      + 'Die Steuer fällt bei jeder Zinsgutschrift an, soweit der Pauschbetrag des Laufjahres verbraucht ist. Laufjahre zählen ab Anlagebeginn, nicht nach Kalenderjahr. '
+      + 'Berücksichtigt ist nur die Abgeltungsteuer, keine Günstigerprüfung. Die Rendite ist der interne Zinsfuß der Zahlungen, bei monatlicher Gutschrift höher als der Nominalzins. '
+      + 'Ob Bank oder Einlagensicherung für deine Summe ausreichen, prüft die Rechnung nicht.';
+    if (druck) return `<h2>Festzins-Rechner</h2>${kpis}${diagramm}${tab}<p class="meta">${hinweis}</p>`;
+    return `${kpis}<div class="card"><h2>Entwicklung</h2>${diagramm}</div><div class="card"><h2>Jahr für Jahr</h2><div class="scroll">${tab}</div><small class="fine">${hinweis}</small></div>
+      <div class="row"><button class="btn" data-action="pdf-fest">Als PDF speichern</button></div>`;
+  }
+}
+
 class Speicher {
   static laden() { try { const r = localStorage.getItem(SPEICHER_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
   static speichern(s) { try { localStorage.setItem(SPEICHER_KEY, JSON.stringify(s)); } catch (e) { /* z. B. privater Modus */ } }
@@ -1724,7 +2407,7 @@ const OPT_MODUS = [
 const FELDER_OBJEKT = [
   {gruppe:'Objekt und Lage', felder:[
     {k:'name', l:'Bezeichnung', t:'text', voll:true, i:'Name des Objekts in Auswahlliste, Übersicht und PDF. Nur informativ.'},
-    {k:'ort', l:'Lage (Adresse / Stadtteil)', t:'text', voll:true, i:'Erscheint in Übersicht und PDF. Nur informativ: Die Lagebewertung kommt aus Makro- und Mikrolage.'},
+    {k:'ort', l:'Lage (Adresse / Stadtteil)', t:'text', voll:true, i:'Erscheint in Übersicht und PDF. Im Tab „Karte“ wird die Adresse verortet; für die Mikrolage am besten mit Straße, Hausnummer, PLZ und Ort. In die Berechnung gehen nur die Noten für Makro- und Mikrolage ein.'},
     {k:'bundesland', l:'Bundesland', t:'select', o:OPT_BUNDESLAND, r:true, i:'Setzt den Satz der Grunderwerbsteuer (überschreibbar). Darüber wirkt es auf Nebenkosten, Gesamtinvestition, Nettorendite, Darlehen, Rate, Cashflow, AfA-Basis, Prognose, Score und alle Finanzdiagramme.'},
     {k:'art', l:'Objektart', t:'select', o:OPT_ART, i:'Keine Wirkung auf Berechnungen. Steuert nur, ob in der Besichtigungs-Checkliste die Fragen zur Eigentümergemeinschaft erscheinen.'},
     {k:'baujahr', l:'Baujahr', t:'number', step:1, opt:true, i:'Nicht Teil der Zahlenrechnung. Löst Hinweise aus (vor 1978) und schlägt den gesetzlichen AfA-Satz vor. Den AfA-Satz selbst stellst du unter „Abschreibung“ ein.'},
@@ -2243,7 +2926,7 @@ class EigennutzungAnsicht {
       : '<div class="card sub">Für die Wohnkosten werden Kaufpreis, ersparte Miete und die Finanzierung benötigt.</div>';
     return t.kopf + t.genau + t.pdf + t.score
       + abschnitt('Kaufpreis') + `<div class="kpis">${kennzahlen}</div>`
-      + abschnitt('Wohnkosten im Vergleich zur Miete') + wohnen
+      + abschnitt('Wohnkosten im Vergleich zur Miete') + wohnen + t.verlauf
       + abschnitt('Kaufen oder Mieten') + this.prognose() + t.etf
       + abschnitt('Kosten und Steuer') + t.kosten + this.steuerKarte()
       + abschnitt('Prüfen') + t.hinweise + t.check
@@ -2260,6 +2943,7 @@ class EigennutzungAnsicht {
     let h = `<h2>Ergebnisse bei Selbstnutzung ${fehlt.length ? '(teilweise vereinfacht)' : ''}</h2>${bewertung}${pdf.tabelle(erg)}<h2>Hinweise</h2><ul>${hinweise.map(x => `<li>${x.text}</li>`).join('')}</ul>`;
     h += pdf.genauigkeit();
     if (cf) h += `<h2>Wohnkosten je Monat ${cf.jahr}</h2>${pdf.tabelle(this.wohnkosten())}`;
+    if (p) h += new CashflowAnsicht(o, p).druck();
     if (p) {
       const steuer = this.steuerZeilen();
       h += `<h2>Kaufen oder Mieten</h2>${pdf.tabelle(this.vergleich(), EigennutzungAnsicht.VERGLEICH_KOPF)}`
@@ -2301,6 +2985,38 @@ class Zufall {
   }
 }
 
+/* ---------------------------------------------------------------------
+   Sammelt aus vielen Simulationsläufen die Wertverläufe eines Depots:
+   an festen Zeitpunkten alle Läufe (für die Bandbreite), von den ersten
+   Läufen jeden Monat (als Beispielverläufe). Wert = Stand nach Verkauf
+   und Steuern zu diesem Zeitpunkt.
+   --------------------------------------------------------------------- */
+class Wertverlauf {
+  static BEISPIELE = 20;
+  constructor(start, ende, punkte, n) {            // punkte = Monate der Bandbreite, der letzte ist ende
+    this.start = start; this.ende = ende; this.punkte = punkte;
+    this.spalten = punkte.map(() => new Float64Array(n));
+    this.beispiele = Array.from({length:Math.min(Wertverlauf.BEISPIELE, n)}, () => new Array(ende - start + 1).fill(0));
+    this.nurPunkte = new Map(punkte.map((m, i) => [m, i]));
+    this.alleMonate = new Map(Array.from({length:ende - start}, (_, i) => [start + i, i]));
+  }
+  // Optionen für EtfDepot.simuliere: welche Monate werden gemeldet?
+  melder(lauf) {
+    const beispiel = this.beispiele[lauf];
+    return {stellen:beispiel ? this.alleMonate : this.nurPunkte, stand:(m, wert) => {
+      if (beispiel) beispiel[m - this.start] = wert;
+      const i = this.nurPunkte.get(m);
+      if (i !== undefined) this.spalten[i][lauf] = wert;
+    }};
+  }
+  abschluss(lauf, netto) {
+    this.spalten[this.spalten.length - 1][lauf] = netto;
+    if (this.beispiele[lauf]) this.beispiele[lauf][this.ende - this.start] = netto;
+  }
+  // Quantile je Zeitpunkt (die Spalten selbst bleiben in Laufreihenfolge)
+  quantile() { return this.spalten.map(s => MonteCarlo.quantile(Float64Array.from(s).sort())); }
+}
+
 class MonteCarlo {
   static STUFEN = [.05, .1, .25, .5, .75, .9, .95];
   // Quantil einer aufsteigend sortierten Liste, linear interpoliert
@@ -2321,8 +3037,7 @@ class MonteCarlo {
     const person = Etf.person(a), beitraege = EtfRechner.beitraege(a, start, ende);
     const n = Math.max(100, Math.min(20000, a.laeufe || 5000)), zufall = new Zufall(startwert), {mu, sigma} = MonteCarlo.parameter(a);
     const zieh = a.verteilung === 'extrem' ? () => zufall.extrem() : () => zufall.normal();
-    const stellen = new Map(fest.map((r, i) => [r.ende, i]));       // Monat -> Spalte
-    const netto = fest.map(() => new Float64Array(n)), rueckgang = new Float64Array(n);
+    const verlauf = new Wertverlauf(start, ende, fest.map(r => r.ende), n), rueckgang = new Float64Array(n);
     for (let lauf = 0; lauf < n; lauf++) {
       let kurs = 1, hoch = 1, tief = 0;
       const faktor = () => {
@@ -2330,11 +3045,11 @@ class MonteCarlo {
         kurs *= f; if (kurs > hoch) hoch = kurs; else tief = Math.max(tief, 1 - kurs / hoch);
         return f;
       };
-      const r = EtfDepot.simuliere(a, person, beitraege, start, ende,
-        {faktor, stellen, stand:(m, wert) => { netto[stellen.get(m)][lauf] = wert; }});
-      netto[fest.length - 1][lauf] = r.netto; rueckgang[lauf] = tief;
+      const r = EtfDepot.simuliere(a, person, beitraege, start, ende, Object.assign({faktor}, verlauf.melder(lauf)));
+      verlauf.abschluss(lauf, r.netto); rueckgang[lauf] = tief;
     }
     const anteil = (werte, test) => { let z = 0; for (const w of werte) if (test(w)) z++; return z / werte.length * 100; };
+    const netto = verlauf.spalten;
     const jahre = netto.map((spalte, i) => {
       spalte.sort();
       return {ende:fest[i].ende, eingezahlt:fest[i].eingezahlt, fest:fest[i].netto, q:MonteCarlo.quantile(spalte),
@@ -2346,7 +3061,10 @@ class MonteCarlo {
     // Endwert, bei dem der reale Gewinn genau 0 ist: abgezinste Einzahlungen, auf das Ende aufgezinst
     const realGrenze = -EtfAuswertung.real(0, beitraege, start, ende, a.inflation).gewinn * Math.pow(1 + (a.inflation || 0) / 100, letzter.jahre);
     rueckgang.sort();
-    return {n, jahre, schluss, eingezahlt:letzter.eingezahlt, fest:letzter.netto, start, ende, dauer:letzter.jahre,
+    // Eingezahlt je Monat (Stand vor der Zahlung des Monats, am Ende vollständig)
+    let summe = 0;
+    const eingezahltJeMonat = Array.from({length:ende - start + 1}, (_, i) => { const vorher = summe; summe += beitraege.get(start + i) || 0; return i === ende - start ? summe : vorher; });
+    return {n, jahre, schluss, beispiele:verlauf.beispiele, eingezahltJeMonat, eingezahlt:letzter.eingezahlt, fest:letzter.netto, start, ende, dauer:letzter.jahre,
       mittel:werte.reduce((s, w) => s + w, 0) / n,
       verlustReal:anteil(werte, w => w < realGrenze - .005),
       unterFest:anteil(werte, w => w < letzter.netto),
@@ -2385,6 +3103,11 @@ class MonteCarloVergleich {
     const liste = () => new Float64Array(this.n);
     this.w = {delta:liste(), immo:liste(), etf:liste(), immoReal:liste(), etfReal:liste(), wert:liste(), zins:liste()};
     this.unterdeckung = 0; this.zinsUeberRate = 0;
+    // Wertverlauf des ETF-Depots: jährliche Punkte ab Beginn, dazu der Verkaufsmonat
+    const start = this.festVergleich.start, ende = this.fest.ende, punkte = [];
+    for (let m = start + 12; m < ende; m += 12) punkte.push(m);
+    punkte.push(ende);
+    this.verlauf = new Wertverlauf(start, ende, punkte, this.n);
   }
   // Zufällige Marktbedingungen eines Laufs
   ziehe() {
@@ -2413,14 +3136,14 @@ class MonteCarloVergleich {
     return {faktoren, wert, zins, zinsAbweichung:zins - basisZins};
   }
   // Ein Lauf durch die normale Rechenkette
-  lauf(z) {
+  lauf(z, etfMelder = {}) {
     const o = this.o;
     const finanz = Object.assign({}, o.finanz, {zins2:z.zins,
       weitere:o.finanz.weitere.map(d => Object.assign({}, d, {zins2:Math.max(0, (d.zins2 ?? d.zins ?? 0) + z.zinsAbweichung)}))});
     const objekt = Object.assign({}, o, {finanz, verkaufspreis:z.wert});
     const fin = z.zinsAbweichung ? Finanzierung.berechne(objekt) : this.fin;
     const p = Prognose.berechne(objekt, this.k, fin, {ohneRendite:true});
-    const v = EtfVergleich.berechne(objekt, fin, p, this.a, {faktoren:() => { const f = z.faktoren; let j = 0; return () => f[j++]; }, ohneRendite:true});
+    const v = EtfVergleich.berechne(objekt, fin, p, this.a, {faktoren:() => { const f = z.faktoren; let j = 0; return () => f[j++]; }, ohneRendite:true, etfMelder});
     return {p, v, fin};
   }
   // Der Anschlusszins wirkt nur, wenn die Zinsbindung eines Darlehens vor dem Verkauf endet
@@ -2442,7 +3165,8 @@ class MonteCarloVergleich {
   weiter(dauer = Infinity) {
     const anfang = Date.now(), w = this.w;
     while (this.fertig < this.n) {
-      const z = this.ziehe(), {p, v, fin} = this.lauf(z), i = this.fertig++;
+      const i = this.fertig++, z = this.ziehe(), {p, v, fin} = this.lauf(z, this.verlauf.melder(i));
+      this.verlauf.abschluss(i, v.etf.depot.netto);
       w.delta[i] = v.delta; w.immo[i] = v.immo.gewinn; w.etf[i] = v.etf.gewinn;
       w.immoReal[i] = v.immo.real.gewinn; w.etfReal[i] = v.etf.real.gewinn; w.wert[i] = z.wert; w.zins[i] = z.zins;
       if (p.verkaufNetto < 0) this.unterdeckung++;
@@ -2461,12 +3185,30 @@ class MonteCarloVergleich {
     for (const x of sortiert) klassen[Math.max(0, Math.min(anzahl - 1, Math.floor(x / breite) - von))].anteil += 100 / sortiert.length;
     return {breite, klassen};
   }
+  // Bandbreite und Beispielverläufe, dazu feste Rechnung und Einzahlungen zum Vergleich
+  depotVerlauf() {
+    const start = this.festVergleich.start, ende = this.fest.ende, p = this.fest, fin = this.fin, a = this.a;
+    const einzahlungen = new Map();
+    const addiere = (m, x) => einzahlungen.set(m, (einzahlungen.get(m) || 0) + x);
+    addiere(p.ue, fin.einsatz);
+    if (a.modus !== 'ek') for (let m = start; m <= ende; m++) {
+      const d = m < ende ? fin.plan.monatswerte[m - fin.plan.start] : null;
+      addiere(m, EtfVergleich.beitrag(a.modus, m < ende ? (p.monate.get(m) || 0) : 0, d ? d.zinsen + d.tilgung + d.sonder : 0));
+    }
+    const fest = new Array(ende - start + 1).fill(0);
+    const r = EtfDepot.simuliere(a, Etf.person(this.o), einzahlungen, start, ende,
+      {stellen:this.verlauf.alleMonate, stand:(m, wert) => { fest[m - start] = wert; }});
+    fest[ende - start] = r.netto;
+    let summe = 0;
+    const eingezahlt = fest.map((_, i) => { const vorher = summe; summe += einzahlungen.get(start + i) || 0; return i === ende - start ? summe : vorher; });
+    return {start, ende, punkte:this.verlauf.punkte, q:this.verlauf.quantile(), beispiele:this.verlauf.beispiele, fest, eingezahlt};
+  }
   ergebnis() {
     const n = this.n, prozent = z => z / n * 100, unterNull = werte => prozent(werte.reduce((s, x) => s + (x < -.005 ? 1 : 0), 0));
     const sortiert = Object.fromEntries(Object.entries(this.w).map(([name, werte]) => [name, Float64Array.from(werte).sort()]));
     const q = Object.fromEntries(Object.entries(sortiert).map(([name, werte]) => [name, MonteCarlo.quantile(werte)]));
     const fest = this.festVergleich;
-    return {n, q, ende:this.fest.ende, dauer:fest.jahre, fest:fest.delta, festWert:this.fest.wert,
+    return {n, q, depot:this.depotVerlauf(), ende:this.fest.ende, dauer:fest.jahre, fest:fest.delta, festWert:this.fest.wert,
       immoVorn:prozent(this.w.delta.reduce((s, x) => s + (x > 0 ? 1 : 0), 0)),
       verlust:{immo:unterNull(this.w.immo), etf:unterNull(this.w.etf)},
       verlustReal:{immo:unterNull(this.w.immoReal), etf:unterNull(this.w.etfReal)},
@@ -2600,8 +3342,8 @@ class SvgDiagramm {
       `<span><svg width="20" height="8" aria-hidden="true"><line x1="0" x2="20" y1="4" y2="4" style="stroke:${this.f[farbe]};stroke-width:3" ${strich ? 'stroke-dasharray="5 3"' : ''}/></svg> ${name}</span>`).join('')}</div>`;
   }
   // reihen: [{name, werte, farbe, strich}]
-  linien(titel, labels, reihen) {
-    const s = this.skala(reihen.flatMap(r => r.werte)), n = labels.length;
+  linien(titel, labels, reihen, format = null) {
+    const s = this.skala(reihen.flatMap(r => r.werte), format), n = labels.length;
     const x = i => this.L + 18 + (n < 2 ? 0 : i / (n - 1) * (this.B - this.L - 38));
     const linien = reihen.map(r => `<polyline fill="none" stroke-width="2.5" style="stroke:${this.f[r.farbe]}" ${r.strich ? 'stroke-dasharray="6 4"' : ''} points="${r.werte.map((v, i) => x(i).toFixed(1) + ',' + s.y(v).toFixed(1)).join(' ')}"/>`
       + r.werte.map((v, i) => `<circle cx="${x(i)}" cy="${s.y(v)}" r="${n > 24 ? 0 : 3}" style="fill:${this.f[r.farbe]}"><title>${labels[i]} · ${r.name}: ${Fmt.eur(v)}</title></circle>`).join('')).join('');
@@ -2620,6 +3362,22 @@ class SvgDiagramm {
       + (n < 2 ? `<circle cx="${x(0)}" cy="${s.y(r.werte[0])}" r="3" style="fill:${this.f[r.farbe]}"/>` : '')).join('');
     const kaesten = baender.map(b => `<span><svg width="20" height="8" aria-hidden="true"><rect width="20" height="8" style="fill:${this.f.a};fill-opacity:${Math.min(1, b.deckung * 1.6)}"/></svg> ${b.name}</span>`).join('');
     return `<div class="grafik">${this.legende(reihen.map(r => [r.name, r.farbe, r.strich])).replace('</div>', kaesten + '</div>')}${this.svg(s.gitter + flaechen + this.achse(labels, x) + linien, titel)}</div>`;
+  }
+  // Beispielverläufe (dünn) und Vergleichslinien aus Monatswerten; start = erster Monat
+  pfade(titel, start, verlaeufe, reihen) {
+    const n = reihen[0].werte.length, s = this.skala(verlaeufe.flat().concat(reihen.flatMap(r => r.werte)));
+    const x = i => this.L + 4 + (n < 2 ? 0 : i / (n - 1) * (this.B - this.L - 14));
+    const punkte = werte => werte.map((v, i) => x(i).toFixed(1) + ',' + s.y(v).toFixed(1)).join(' ');
+    const duenn = verlaeufe.map(w => `<polyline fill="none" stroke-width="1" style="stroke:${this.f.a};stroke-opacity:.35" points="${punkte(w)}"/>`).join('');
+    const dick = reihen.map(r => `<polyline fill="none" stroke-width="2.5" style="stroke:${this.f[r.farbe]}" ${r.strich ? 'stroke-dasharray="6 4"' : ''} points="${punkte(r.werte)}"/>`).join('');
+    // Beschriftet werden Jahresanfänge, bei langen Zeiträumen nur jeder n-te
+    const januar = Array.from({length:n}, (_, i) => i).filter(i => (start + i) % 12 === 0);
+    const jeder = Math.max(1, Math.ceil(januar.length / ((this.B - this.L) / 44)));
+    const achse = januar.filter((_, k) => k % jeder === 0)
+      .map(i => `<text x="${x(i)}" y="${this.H - 6}" text-anchor="middle" style="fill:${this.f.text}">${Monat.jahr(start + i)}</text>`).join('');
+    const legende = this.legende(reihen.map(r => [r.name, r.farbe, r.strich])).replace('</div>',
+      `<span><svg width="20" height="8" aria-hidden="true"><line x1="0" x2="20" y1="4" y2="4" style="stroke:${this.f.a};stroke-opacity:.5;stroke-width:1"/></svg> einzelne Läufe</span></div>`);
+    return `<div class="grafik">${legende}${this.svg(s.gitter + duenn + achse + dick, titel)}</div>`;
   }
   // Ein Wert je Beschriftung; ohne feste Farbe grün für Plus, rot für Minus
   // texte (optional): {achse(wert), titel(wert, index)} für andere Einheiten als Euro
@@ -2646,6 +3404,41 @@ class EtfAnsicht {
     return `<div class="kpis">${this.kpi('Gesamtgewinn Immobilie', Fmt.eur(v.immo.gewinn), '', `Rendite ${Fmt.pct(v.immo.rendite)} p. a.`)}${
       this.kpi('Gesamtgewinn ETF', Fmt.eur(v.etf.gewinn), '', `Rendite ${Fmt.pct(v.etf.rendite)} p. a. nach Steuern`)}${
       this.kpi(vorn ? 'Vorsprung Immobilie' : 'Vorsprung ETF', Fmt.eur(Math.abs(v.delta)), vorn ? 'good' : 'bad', `Verkauf ${Monat.text(v.ende)}, ${Fmt.num(v.jahre, 1)} Jahre`)}</div>`;
+  }
+  // Hinweis, welche Wertentwicklung hinter einem festen Verkaufspreis steckt
+  preisHinweis(o, fin, p) {
+    const rate = EtfVergleich.preisRate(o, fin, p);
+    if (rate == null) return '';
+    return `${Fmt.eur(o.verkaufspreis)} nach ${Fmt.num((p.ende - p.ue) / 12, 1)} Jahren entsprechen ${Fmt.pct(rate * 100, 2)} Wertentwicklung pro Jahr auf den Kaufpreis. Deine eingestellte Wertsteigerung von ${Fmt.pct(o.wertsteigerung || 0, 1)} wird für den Verkauf nicht verwendet. Soll sie gelten, leere das Feld „Erwarteter Verkaufspreis“ unter „Eingabe“.`;
+  }
+  // Woher die Einzahlungen kommen; bei Selbstnutzung mit der Miete, die man ohne Kauf zahlen würde
+  herkunft(o, h, v, druck = false) {
+    const selbst = Nutzung.selbst(o), P = h.posten, m = this.a.modus;
+    const vorzeichen = x => (x < -.5 ? '− ' : x > .5 ? '+ ' : '') + Fmt.eur(Math.abs(x));
+    const zeilen = [
+      ['Kreditraten (Zins und Tilgung)', vorzeichen(P.rate)],
+      ...(P.sonder > .5 ? [['Sondertilgungen', vorzeichen(P.sonder)]] : []),
+      [selbst ? 'Kosten als Eigentümer' : 'Nicht umlagefähige Kosten und Rücklage', vorzeichen(P.kosten)],
+      ...(P.massnahmen > .5 ? [['Spätere Maßnahmen', vorzeichen(P.massnahmen)]] : []),
+      ...(Math.abs(P.steuer) > .5 ? [[P.steuer < 0 ? (selbst ? 'Steuervorteile' : 'Steuererstattungen (saldiert)') : 'Laufende Steuer (saldiert)', vorzeichen(P.steuer)]] : []),
+      [selbst ? 'Miete, die du ohne Kauf weiterzahlen würdest' : 'Mieteinnahmen', vorzeichen(-P.miete)],
+      ...(Math.abs(P.zeitversatz) > .5 ? [['Steuerzeitversatz und Einmalkosten', vorzeichen(P.zeitversatz)]] : []),
+      Rechenwege.zeile([h.saldo >= 0 ? (selbst ? 'Kaufen kostet während des Besitzes mehr als Mieten' : 'Während des Besitzes mehr gezahlt als erhalten')
+        : (selbst ? 'Kaufen kostet während des Besitzes weniger als Mieten' : 'Während des Besitzes mehr erhalten als gezahlt'), Fmt.eur(Math.abs(h.saldo))], true)];
+    const posten = this.tabelle(zeilen, ['Summe bis zum Verkauf', 'Betrag']);
+    const jahre = this.tabelle(h.jahre.map(j => [j.jahr, Fmt.eur(j.fehlt), Fmt.eur(j.ueber), vorzeichen(j.ueber - j.fehlt), Fmt.eur(j.einzahlung)]),
+      ['Jahr', 'Fehlbeträge', 'Überschüsse', 'Saldo', 'Du zahlst ein']);
+    const aufteilung = this.tabelle([
+      ['ETF-Depot nur mit dem Eigenkapital', Fmt.eur(h.nurKapital)],
+      ['Zusätzlich durch weitere Einzahlungen und deren Erträge', Fmt.eur(v.etf.endwert - h.nurKapital)],
+      Rechenwege.zeile(['ETF-Seite am Ende', Fmt.eur(v.etf.endwert)], true)], ['Nach Kosten und Steuern', 'Betrag']);
+    const miete = !selbst ? '' : `Der Mieter zahlt in dieser Rechnung die ersparte Miete weiter. Anlegen kann er deshalb nur, was beim Kaufen darüber hinaus anfällt. Ist die Miete höher als deine Kosten als Eigentümer, legt die Käuferseite den Unterschied an. Beide Wege geben so insgesamt gleich viel aus.${m === 'ek' ? ' <b>In der Variante „nur Eigenkapital“ wird der Unterschied nicht verzinst.</b> Wähle oben eine andere Variante, wenn er angelegt werden soll.' : m === 'rate' ? ' In der Variante „volle Kreditrate“ legt der Mieter zusätzlich zu seiner Miete die ganze Rate an; die Käuferseite legt dafür an, was ihr gegenüber dem Mieter übrig bleibt.' : ''}`;
+    const lesen = `„Fehlbeträge“ sind alle Monate, in denen ${selbst ? 'Kaufen mehr kostet als Mieten' : 'die Immobilie Geld braucht'}. „Überschüsse“ sind alle übrigen Monate samt Steuererstattungen; sie werden auf der Immobilienseite angelegt. Gerechnet wird monatlich: Eine jährliche Steuerzahlung oder -erstattung wird nicht vorab mit anderen Monaten verrechnet. Das erhöht die Einzahlungen beider Seiten.${selbst ? '' : ' Der Cashflow in der Analyse gilt nur für das erste volle Jahr und enthält weder Sondertilgungen noch spätere Maßnahmen.'}`;
+    const titel = selbst ? 'Mieten statt kaufen: Was wird angelegt?' : 'Woher kommen die Einzahlungen?';
+    const inhalt = `${miete ? `<p class="${druck ? '' : 'sub'}">${miete}</p>` : ''}${posten}`;
+    if (druck) return `<div class="grafik"><h4>${titel}</h4>${inhalt}${aufteilung}<p class="meta">${lesen}</p></div><h4>Einzahlungen je Jahr</h4>${jahre}`;
+    return `<div class="card"><h2>${titel}</h2>${inhalt}<div style="margin-top:14px">${aufteilung}</div><small class="fine">${lesen}</small>
+      <details><summary class="sub">Einzahlungen je Jahr anzeigen</summary><div class="scroll">${jahre}</div></details></div>`;
   }
   // Tabellen, die Bildschirm und PDF gemeinsam nutzen
   rechnung(v) {
@@ -2674,7 +3467,8 @@ class EtfAnsicht {
       + ` Die Immobilie braucht aus deiner Tasche ${Fmt.eur(v.zuzahlungen)} Zuzahlungen und liefert ${Fmt.eur(v.rueckfluesse)} Überschüsse (inkl. Steuererstattungen).</p>`;
   }
   verlaufTeile(reihe) {
-    const labels = reihe.map(v => Monat.jahr(v.ende));
+    // Liegt der letzte Punkt im selben Jahr wie der vorletzte, zeigt er Monat und Jahr
+    const labels = reihe.map((v, i) => i && Monat.jahr(reihe[i - 1].ende) === Monat.jahr(v.ende) ? Monat.text(v.ende) : Monat.jahr(v.ende));
     return {
       vermoegen:this.d.linien('Vermögen bei Verkauf zum jeweiligen Zeitpunkt', labels, [
         {name:'Immobilie', werte:reihe.map(v => v.immo.endwert), farbe:'a'},
@@ -2724,6 +3518,27 @@ class EtfAnsicht {
     return druck ? `<div class="grafik"><h4>${titel}</h4>${inhalt}${tabelle}<p class="meta">${lesen} ${grenzen}</p>${hinweise}</div>`
       : `<div class="card"><h2>${titel}</h2>${inhalt}<div class="scroll">${tabelle}</div><small class="fine">${lesen} ${grenzen}</small>${hinweise}</div>`;
   }
+  // Wertverlauf des ETF-Depots aus dem Monte-Carlo-Vergleich
+  depotVerlauf(mc, druck = false) {
+    const d = mc.depot, labels = d.punkte.map((m, i) => i && Monat.jahr(d.punkte[i - 1]) === Monat.jahr(m) ? Monat.text(m) : Monat.jahr(m));
+    const an = werte => d.punkte.map(m => werte[m - d.start]);
+    const band = (unten, oben, name, deckung) => ({name, deckung, unten:d.q.map(q => q[unten]), oben:d.q.map(q => q[oben])});
+    const faecher = this.d.faecher('Bandbreite des ETF-Depots über die Zeit', labels,
+      [band(5, 95, '9 von 10 Läufen', .13), band(25, 75, 'mittlere Hälfte', .25)],
+      [{name:'Median', werte:d.q.map(q => q[50]), farbe:'a'}, {name:'Feste Rechnung', werte:an(d.fest), farbe:'b'}, {name:'Eingezahlt', werte:an(d.eingezahlt), farbe:'c', strich:true}]);
+    // Die Monate vor dem ersten Geld (Depot noch leer) werden nicht gezeichnet
+    const ab = Math.max(0, d.fest.findIndex(x => x > 0)), kurz = werte => werte.slice(ab);
+    const pfade = this.d.pfade('Einzelne Wertverläufe des ETF-Depots', d.start + ab, d.beispiele.map(kurz),
+      [{name:'Feste Rechnung', werte:kurz(d.fest), farbe:'b'}, {name:'Eingezahlt', werte:kurz(d.eingezahlt), farbe:'c', strich:true}]);
+    const tabelle = this.tabelle(d.punkte.map((m, i) => [Monat.text(m), Fmt.eur(d.eingezahlt[m - d.start]), Fmt.eur(d.q[i][10]), Fmt.eur(d.q[i][50]), Fmt.eur(d.q[i][90])]),
+      ['Stand', 'Eingezahlt', '10 %', 'Median', '90 %']);
+    const lesen = `Wert des ETF-Depots der Vergleichsseite, wenn es zum jeweiligen Zeitpunkt verkauft würde (nach Steuern). Das ETF-Depot, in dem die Immobilienseite ihre Überschüsse anlegt, ist nicht enthalten.${this.a.modus === 'ek' ? ' Unverzinstes Geld ist nicht enthalten.' : ''}${this.a.modus === 'rate' ? ' „Eingezahlt“ gilt für die feste Rechnung; mit anderem Anschlusszins kann die Rate in einzelnen Läufen anders sein.' : ''} Die Bänder werden je Zeitpunkt berechnet und sind keine einzelnen Verläufe.`;
+    const einzeln = `${d.beispiele.length} der ${mc.n.toLocaleString('de-DE')} Läufe, Monat für Monat. Es sind die ersten Läufe, nicht ausgewählt. Die schlechtesten und besten Fälle zeigt die Bandbreite besser.`;
+    if (druck) return `<h4>ETF-Depot: Bandbreite über die Zeit</h4>${faecher}<p class="meta">${lesen}</p><h4>ETF-Depot: einzelne Verläufe</h4>${pfade}<p class="meta">${einzeln}</p>`;
+    return `<div class="card"><h2>Wertverlauf des ETF-Depots</h2>${faecher}<small class="fine">${lesen}</small>
+      <h2 style="margin-top:18px">Einzelne Verläufe</h2>${pfade}<small class="fine">${einzeln}</small>
+      <details><summary class="sub">Werte je Jahr anzeigen</summary><div class="scroll">${tabelle}</div></details></div>`;
+  }
   // Monte-Carlo zum Vergleich; mc = null, solange nicht (mit den aktuellen Eingaben) gerechnet wurde
   monteCarloVergleich(mc, druck = false) {
     if (!mc) return druck ? '' : `<div class="card"><h2>Schwankung simulieren (Monte-Carlo)</h2>
@@ -2754,11 +3569,13 @@ class EtfAnsicht {
     const info = `${n.toLocaleString('de-DE')} Läufe bis ${Monat.text(mc.ende)}. ETF: ${Fmt.pct(a.rendite, 1)} (${a.renditeArt === 'mittel' ? 'Mittelwert' : 'Median'}), Schwankung ${Fmt.pct(a.schwankung, 1)}${a.verteilung === 'extrem' ? ' mit häufigeren Extremmonaten' : ''}. Immobilie: Marktschwankung ${Fmt.pct(a.wertSchwankung, 1)} p. a., Objektabweichung ${Fmt.pct(a.objektStreuung, 1)}. Anschlusszins: Streuung ${Fmt.num(a.zinsStreuung, 2)} Prozentpunkte. Korrelation ${Fmt.num(Math.max(-1, Math.min(1, a.korrelation || 0)), 2)}.`;
     const ohneZins = mc.zinsWirkt ? '' : 'Bei deinem Verkaufstermin ist noch kein Darlehen in der Anschlussfinanzierung. Der schwankende Anschlusszins ändert deshalb nichts am Ergebnis.';
     const annahmen = `<ul${druck ? ' class="meta"' : ''}>${MonteCarloVergleich.ANNAHMEN.map(t => `<li>${t}</li>`).join('')}</ul>`;
+    const depot = this.depotVerlauf(mc, druck);
     if (druck) return `<div class="grafik"><h2>Monte-Carlo-Vergleich</h2><p>${info}</p>${ohneZins ? `<p>${ohneZins}</p>` : ''}${this.tabelle(kennzahlen.map(([l, v, s]) => [`${l} <span class="meta">(${s})</span>`, v]))}</div>
-      <h4>Verteilung des Vorsprungs der Immobilie</h4><div class="grafik">${histogramm}</div><p class="meta">${lesen}</p>
+      ${depot}<h4>Verteilung des Vorsprungs der Immobilie</h4><div class="grafik">${histogramm}</div><p class="meta">${lesen}</p>
       <h4>Gesamtgewinn</h4>${gewinne}<p class="meta">${hinweis}</p>${this.empfindlichkeit(mc, true)}<h4>Gezogene Marktbedingungen</h4>${markt}${annahmen}`;
     return `<div class="card"><h2>Monte-Carlo-Vergleich</h2><p class="sub">${info}</p>${ohneZins ? `<p><strong>Hinweis:</strong> ${ohneZins}</p>` : ''}</div>
       <div class="kpis">${kennzahlen.map(([l, v, s]) => this.kpi(l, v, '', s)).join('')}</div>
+      ${depot}
       <div class="card"><h2>Wie weit liegt die Immobilie vorn oder hinten?</h2>${histogramm}<small class="fine">${lesen}</small></div>
       <div class="card"><h2>Gesamtgewinn: Bandbreite</h2><div class="scroll">${gewinne}</div><small class="fine">${hinweis}</small>
         <details><summary class="sub">Gezogene Verkaufspreise und Zinsen</summary>${markt}</details></div>
@@ -2775,16 +3592,20 @@ class EtfAnsicht {
     const gleichText = gleich == null ? 'Zwischen -10 % und 30 % ETF-Rendite gibt es keinen Gleichstand.'
       : `<b>Gleichstand bei ${Fmt.pct(gleich)} ETF-Rendite p. a.</b> (vor Kosten und Steuern). Bringt der ETF mehr, liegt er vorn.`;
     const offen = [...EtfVergleich.offen(o), ...(analyse.fehlt.length ? [`Die Immobilienrechnung ist teilweise vereinfacht (${analyse.fehlt.length} Angaben offen).`] : [])];
-    const hinweise = offen.map(t => druck ? `<p class="meta"><b>Vereinfacht:</b> ${t}</p>` : `<div class="note warn">${t}</div>`).join('');
+    const preisText = this.preisHinweis(o, fin, p);
+    const hinweise = offen.map(t => druck ? `<p class="meta"><b>Vereinfacht:</b> ${t}</p>` : `<div class="note warn">${t}</div>`).join('')
+      + (preisText ? (druck ? `<p><b>Fester Verkaufspreis:</b> ${preisText}</p>` : `<div class="note warn"><b>Fester Verkaufspreis:</b> ${preisText}</div>`) : '');
+    const herkunft = this.herkunft(o, EtfVergleich.herkunft(o, fin, p, this.a, v), v, druck);
     const annahmen = `<ul${druck ? ' class="meta"' : ''}>${EtfVergleich.ANNAHMEN.map(t => `<li>${t}</li>`).join('')}</ul>`;
     const verlaufText = 'Jeder Punkt zeigt, was nach Verkauf in diesem Jahr bliebe, inklusive Steuern (bei Vermietung bis zehn Jahre nach Kauf auch auf den Verkaufsgewinn).'
-      + (o.verkaufspreis != null ? ' Dein fester Verkaufspreis gilt nur für den letzten Punkt; davor zählt die Wertsteigerung.' : '');
-    if (druck) return `<h2>Vergleich mit ETF-Anlage</h2><p>ETF: ${Fmt.pct(this.a.rendite, 1)} p. a. vor Inflation, Kosten ${Fmt.pct(this.a.ter, 2)}, Inflation ${Fmt.pct(this.a.inflation, 1)}. Variante: ${EtfAnsicht.MODUS_TEXT[this.a.modus]}.</p>${hinweise}${this.rechnung(v)}<p>${gleichText}</p>
+      + (o.verkaufspreis != null ? ' Mit festem Verkaufspreis steigt oder fällt der Wert in den Zwischenjahren gleichmäßig vom Kaufpreis zu diesem Preis.' : '');
+    if (druck) return `<h2>Vergleich mit ETF-Anlage</h2><p>ETF: ${Fmt.pct(this.a.rendite, 1)} p. a. vor Inflation, Kosten ${Fmt.pct(this.a.ter, 2)}, Inflation ${Fmt.pct(this.a.inflation, 1)}. Variante: ${EtfAnsicht.MODUS_TEXT[this.a.modus]}.</p>${hinweise}${this.rechnung(v)}<p>${gleichText}</p>${herkunft}
       <h4>Vermögen bei Verkauf</h4>${teile.vermoegen}<h4>Vorsprung der Immobilie (minus = ETF vorn)</h4>${teile.vorsprung}<p class="meta">${verlaufText}</p>${teile.tabelle}
       <h4>Vorsprung der Immobilie bei anderen Annahmen</h4>${this.matrix(EtfVergleich.matrix(o, k, fin, this.a))}${annahmen}${this.monteCarloVergleich(mc, true)}`;
     return `${hinweise}${this.erklaerung(v)}${this.kurz(v)}
       <div class="card"><h2>Gesamtgewinn</h2>${this.gewinnDiagramm(v)}<small class="fine">„real“ = in heutiger Kaufkraft bei ${Fmt.pct(this.a.inflation, 1)} Inflation.</small></div>
       <div class="card"><h2>Rechnung bis ${Monat.text(v.ende)}</h2><div class="scroll">${this.rechnung(v)}</div><div class="note">${gleichText}</div></div>
+      ${herkunft}
       <div class="card"><h2>Vermögen bei Verkauf</h2>${teile.vermoegen}<h2 style="margin-top:18px">Vorsprung der Immobilie</h2><p class="sub">Grün: Immobilie vorn. Rot: ETF vorn.</p>${teile.vorsprung}<small class="fine">${verlaufText}</small>
         <details><summary class="sub">Werte je Jahr anzeigen</summary><div class="scroll">${teile.tabelle}</div></details></div>
       ${this.monteCarloVergleich(mc)}
@@ -2822,11 +3643,14 @@ class EtfAnsicht {
     const info = `${mc.n.toLocaleString('de-DE')} Läufe über ${Fmt.num(mc.dauer, 1)} Jahre. Zielrendite ${Fmt.pct(a.rendite, 1)} als ${a.renditeArt === 'mittel' ? 'Mittelwert' : 'typische Wachstumsrate (Median)'}, Schwankung ${Fmt.pct(a.schwankung, 1)}, ${a.verteilung === 'extrem' ? 'häufigere Extremmonate' : 'normalverteilt'}.`;
     const erklaert = 'Beispiel: Beim 10-%-Wert endeten 10 % der Läufe schlechter. Jede Linie und jedes Band wird für jedes Jahr einzeln ermittelt und ist kein einzelner Kursverlauf.';
     const annahmen = `<ul${druck ? ' class="meta"' : ''}>${MonteCarlo.ANNAHMEN.map(t => `<li>${t}</li>`).join('')}</ul>`;
+    const pfade = this.d.pfade('Einzelne Wertverläufe', mc.start, mc.beispiele, [{name:'Eingezahlt', werte:mc.eingezahltJeMonat, farbe:'c', strich:true}]);
+    const einzeln = `Die ersten ${mc.beispiele.length} Läufe, Monat für Monat, jeweils nach Verkauf und Steuern.`;
     if (druck) return `<h2>Monte-Carlo-Simulation</h2><p>${info}</p>${this.tabelle(kennzahlen.map(([l, v, s]) => [`${l} <span class="meta">(${s})</span>`, v]))}
-      <h4>Bandbreite nach Steuern</h4>${faecher}<h4>Ergebnis am Ende</h4>${szenarien}<h4>Je Verkaufsjahr</h4>${jahre}${annahmen}`;
+      <h4>Bandbreite nach Steuern</h4>${faecher}<h4>Einzelne Verläufe</h4>${pfade}<p class="meta">${einzeln}</p><h4>Ergebnis am Ende</h4>${szenarien}<h4>Je Verkaufsjahr</h4>${jahre}${annahmen}`;
     return `<div class="card"><h2>Monte-Carlo-Simulation</h2><p class="sub">${info}</p></div>
       <div class="kpis">${kennzahlen.map(([l, v, s]) => this.kpi(l, v, '', s)).join('')}</div>
       <div class="card"><h2>Bandbreite nach Steuern</h2>${faecher}<small class="fine">${erklaert}</small></div>
+      <div class="card"><h2>Einzelne Verläufe</h2>${pfade}<small class="fine">${einzeln}</small></div>
       <div class="card"><h2>Ergebnis am Ende</h2><div class="scroll">${szenarien}</div>
         <p class="sub">Durchschnitt aller Läufe: ${Fmt.eur(mc.mittel)}. Er liegt meist über dem Median, weil wenige sehr gute Läufe ihn anheben.</p>
         <details><summary class="sub">Werte je Jahr anzeigen</summary><div class="scroll">${jahre}</div></details></div>
@@ -2873,8 +3697,10 @@ class EtfAnsicht {
    Diagramm als eigenes SVG, damit es ohne Bildschirmgröße scharf druckt.
    ===================================================================== */
 class PdfBericht {
-  static get ALLE() { return ['eingaben','ergebnisse','etf','finanz','plan','besichtigung']; }
-  constructor(o, a, bereiche, etf, mc = null) { this.o = o; this.a = a; this.bereiche = bereiche; this.etf = etf; this.mc = mc; }
+  static get ALLE() { return ['eingaben','ergebnisse','lage','etf','finanz','plan','besichtigung']; }
+  constructor(o, a, bereiche, etf, mc = null, atlas = new Zukunftsatlas()) {
+    this.o = o; this.a = a; this.bereiche = bereiche; this.etf = etf; this.mc = mc; this.atlas = atlas;
+  }
   tabelle(zeilen, kopf) {
     const reihe = (z, tag) => '<tr>' + z.map(c => `<${tag}>${c}</${tag}>`).join('') + '</tr>';
     return `<table>${kopf ? reihe(kopf, 'th') : ''}${zeilen.map(z => reihe(z, 'td')).join('')}</table>`;
@@ -2941,7 +3767,8 @@ class PdfBericht {
     if (p) rendite.push([`Verkaufswert ${Monat.text(p.ende)}`, Fmt.eur(p.wert)], ['Nettoerlös aus Verkauf', Fmt.eur(p.erloes)],
       ['Gesamtgewinn', Fmt.eur(p.gewinn)], ['Eigenkapitalrendite p. a. (IRR)', Fmt.pct(p.irr)]);
     const bewertung = sc ? `<p><b style="font-size:14pt">Score ${sc.wert} / 100 – ${sc.urteil}</b><br><span class="meta">${sc.teile.map(t => `${t.n}: ${Math.round(t.v * 100)} % (Gew. ${t.w})`).join(' · ')}${sc.ausgelassen.length ? ' · nicht bewertet: ' + sc.ausgelassen.join(', ') : ''}</span></p>` : '';
-    return `<h2>Ergebnisse ${this.a.fehlt.length ? '(teilweise vereinfacht)' : ''}</h2>${bewertung}${this.tabelle(rendite)}<h2>Hinweise</h2><ul>${hinweise.map(h => `<li>${h.text}</li>`).join('')}</ul>`;
+    return `<h2>Ergebnisse ${this.a.fehlt.length ? '(teilweise vereinfacht)' : ''}</h2>${bewertung}${this.tabelle(rendite)}<h2>Hinweise</h2><ul>${hinweise.map(h => `<li>${h.text}</li>`).join('')}</ul>`
+      + (p ? new CashflowAnsicht(o, p).druck() : '');
   }
   diagramm() {
     const {fin} = this.a, p = fin.plan;
@@ -2987,6 +3814,7 @@ class PdfBericht {
     const o = this.o, url = Inserat.link(o.exposeUrl), hat = b => this.bereiche.includes(b);
     return `<h1>${esc(o.name)}</h1><p class="meta">${esc(o.ort || '')}${o.denkmal ? ' · Baudenkmal' : ''} · ${Nutzung.selbst(o) ? 'Selbstnutzung' : 'Vermietung'} · Stand ${new Date().toLocaleDateString('de-DE')}${url ? '<br>Inserat: ' + esc(url) : ''}</p>`
       + (hat('ergebnisse') ? (Nutzung.selbst(o) ? new EigennutzungAnsicht(null, o, this.a, this.etf).bericht(this) : this.ergebnisse() + this.rechenwege()) : '') + (hat('eingaben') ? this.eingaben() : '')
+      + (hat('lage') ? LageAnsicht.druck(o, this.atlas) : '')
       + (hat('etf') ? new EtfAnsicht(this.etf, SvgDiagramm.DRUCK, 680).vergleich(o, this.a, true, this.mc) : '')
       + (hat('finanz') ? this.finanzierung() : '') + (hat('plan') ? this.tilgungsplan() : '')
       + (hat('besichtigung') ? this.besichtigung() : '')
@@ -3004,14 +3832,16 @@ class App {
       ? {objekte:g.objekte.map(Immobilie.normalisiere), aktivId:g.aktivId, sort:g.sort || 'score'}
       : {objekte:[Immobilie.beispiel()], aktivId:null, sort:'score'};
     this.s.etf = Object.assign(Etf.standard(), g && g.etf);
-    this.etfSeite = 'vergleich';
+    this.s.fest = Object.assign(Festzins.standard(), g && g.fest);
     this.mc = null;                              // letztes Monte-Carlo-Ergebnis {schluessel, ergebnis}
     this.mcv = null; this.mcvLaeuft = null;      // ebenso für den Vergleich; mcvLaeuft = laufende Rechnung
     if (!this.aktiv()) this.s.aktivId = this.s.objekte[0] ? this.s.objekte[0].id : null;
-    this.tab = 'objekte';
+    this.tab = 'start';
     this.diagramme = new Diagramme();
+    this.atlas = Zukunftsatlas.laden(); this.karte = new Karte();
+    this.treffer = null; this.setzeModus = false; this.lageMeldung = null; this.atlasImport = null; this.atlasMeldung = null;
     this.bind();
-    this.setTab('objekte');
+    this.setTab('start');
   }
   aktiv() { return this.s.objekte.find(o => o.id === this.s.aktivId) || null; }
   speichern() { Speicher.speichern(this.s); }
@@ -3019,6 +3849,7 @@ class App {
   /* ---------- Ereignisse ---------- */
   bind() {
     document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => this.setTab(b.dataset.tab)));
+    $('#zurStart').addEventListener('click', () => this.setTab('start'));
     $('#objWahl').addEventListener('change', e => { this.s.aktivId = e.target.value; this.speichern(); this.renderTab(); });
     const main = $('main');
     main.addEventListener('input', e => this.onInput(e));
@@ -3026,17 +3857,43 @@ class App {
     main.addEventListener('click', e => this.onClick(e));
     // Strg+P ohne Export-Knopf: kompletten Bericht erzeugen
     window.addEventListener('beforeprint', () => { if (!$('#druck').innerHTML) this.fuelleBericht(PdfBericht.ALLE); });
-    window.addEventListener('afterprint', () => { $('#druck').innerHTML = ''; document.title = 'Immobilienanalyse'; });
+    window.addEventListener('afterprint', () => { $('#druck').innerHTML = ''; document.title = 'Anlageprüfer'; });
   }
+  // Zu welchem Bereich gehört eine Seite? Start und Backup stehen über den Bereichen
+  static bereich(t) { return t === 'aktien' ? 'aktien' : t === 'festzins' ? 'fest' : (t === 'start' || t === 'backup') ? 'start' : 'immo'; }
   setTab(t) {
+    if (t !== this.tab) { this.setzeModus = false; this.lageMeldung = null; this.atlasMeldung = null; }
+    if (t !== 'lage' && this.karte) this.karte.entfernen();
     this.tab = t;
-    document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+    const bereich = App.bereich(t);
+    $('nav').hidden = bereich === 'start';
+    document.querySelectorAll('nav button').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.hidden = !b.dataset.b.split(' ').includes(bereich); });
+    $('#objWahl').hidden = bereich !== 'immo';
+    // ETF-Vergleich und Aktien-Rechner teilen sich Programmcode und die Kennung #etfErg: die jeweils andere Ansicht leeren
+    if (t !== 'etf') $('#view-etf').innerHTML = '';
+    if (t !== 'aktien') $('#view-aktien').innerHTML = '';
+    if (t !== 'festzins') $('#view-festzins').innerHTML = '';
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + t));
     this.renderHeader(); this.renderTab(); window.scrollTo(0, 0);
   }
   renderTab() {
-    ({objekte:() => this.renderObjekte(), eingabe:() => this.renderEingabe(), analyse:() => this.renderAnalyse(),
+    ({start:() => this.renderStart(), festzins:() => this.renderFest(), aktien:() => this.renderEtf(), objekte:() => this.renderObjekte(), eingabe:() => this.renderEingabe(), analyse:() => this.renderAnalyse(), lage:() => this.renderLage(),
       finanz:() => this.renderFinanz(), etf:() => this.renderEtf(), besichtigung:() => this.renderBesichtigung(), backup:() => this.renderBackup()})[this.tab]();
+  }
+  renderStart() {
+    const n = this.s.objekte.length;
+    $('#view-start').innerHTML = `<h2 style="margin:4px 0 4px">Was möchtest du prüfen?</h2>
+      <p class="sub" style="margin-top:0">Wähle einen Bereich. Alle Daten bleiben in diesem Browser.</p>
+      <div class="kacheln">
+        <button type="button" class="kachel" data-action="gehe" data-id="objekte"><strong>Immobilienkalkulator</strong>
+          <span>Objekte erfassen, Kennzahlen, Steuern, Finanzierung und Lage prüfen. Mit Vergleich zur ETF-Anlage.<br>${n} ${n === 1 ? 'Objekt' : 'Objekte'} gespeichert.</span></button>
+        <button type="button" class="kachel" data-action="gehe" data-id="aktien"><strong>Aktien-Investment</strong>
+          <span>Sparplan oder Einmalanlage mit Steuern, Inflation und Monte-Carlo-Simulation. Unabhängig von Immobilien.</span></button>
+        <button type="button" class="kachel" data-action="gehe" data-id="festzins"><strong>Festzins-Rechner</strong>
+          <span>Festgeld, Tagesgeld oder Anleihe bis zur Fälligkeit: Zinsen, Steuer und reale Kaufkraft.</span></button>
+      </div>
+      <div class="card" style="margin-top:14px"><h2>Daten</h2><p class="sub" style="margin-top:0">Sichern, auf ein anderes Gerät übertragen oder wiederherstellen.</p>
+        <button class="btn" data-action="gehe" data-id="backup">Backup und Import</button></div>`;
   }
   renderHeader() {
     const sel = $('#objWahl');
@@ -3065,16 +3922,19 @@ class App {
   }
   aktion(a, id) {
     const o = this.s.objekte.find(x => x.id === id) || this.aktiv();
-    if (a === 'nutzung') { this.aktiv().nutzung = id; this.speichern(); this.neuZeichnen();
-    } else if (a === 'etf-seite') { this.etfSeite = id; this.renderEtf();
+    if (/^(geo|karte|atlas)-|^(umfeld-laden|lage-uebernehmen)$/.test(a)) { this.lageAktion(a, id);
+    } else if (a === 'nutzung') { this.aktiv().nutzung = id; this.speichern(); this.neuZeichnen();
+    } else if (a === 'gehe') { this.setTab(id);
     } else if (a === 'mc-start') { this.starteSimulation();
     } else if (a === 'mcv-start') { this.starteVergleichsSimulation();
     } else if (a === 'mcve-start') { this.starteEmpfindlichkeit();
-    } else if (a === 'etf-zeigen') { this.etfSeite = 'vergleich'; this.setTab('etf');
+    } else if (a === 'etf-zeigen') { this.setTab('etf');
     } else if (a === 'pdf-etf' && o) {
       this.druckeSeite(`<h1>${esc(o.name)}</h1><p class="meta">${Nutzung.selbst(o) ? 'Selbstnutzung' : 'Vermietung'} · Stand ${new Date().toLocaleDateString('de-DE')}</p>`
         + new EtfAnsicht(this.s.etf, SvgDiagramm.DRUCK, 680).vergleich(o, Bewertung.analyse(o), true, this.mcvAktuell(o))
         + '<p class="meta">Modellrechnung ohne Gewähr, keine Anlage-, Steuer- oder Rechtsberatung.</p>', 'ETF-Vergleich ' + o.name);
+    } else if (a === 'pdf-fest') {
+      this.druckeSeite(new FestzinsAnsicht(this.s.fest, SvgDiagramm.DRUCK, 680).seite(true) + '<p class="meta">Modellrechnung ohne Gewähr, keine Anlage-, Steuer- oder Rechtsberatung.</p>', 'Festzins-Rechner');
     } else if (a === 'pdf-etfrechner') {
       this.druckeSeite(new EtfAnsicht(this.s.etf, SvgDiagramm.DRUCK, 680).rechner(true, this.mcAktuell()), 'ETF-Rechner');
     } else if (a === 'neu') {
@@ -3123,9 +3983,26 @@ class App {
   onInput(e) {
     const el = e.target;
     if (el.id === 'importDatei') return this.importieren(el.files[0]);
+    if (el.id === 'atlasDatei') {                                     // CSV-Datei zum Zukunftsatlas
+      const datei = el.files[0]; if (datei) datei.arrayBuffer().then(b => {
+        let text = new TextDecoder('utf-8').decode(b);
+        if (text.includes('\uFFFD')) text = new TextDecoder('windows-1252').decode(b);   // ältere Excel-Dateien
+        this.atlasLesen(text);
+      });
+      return;
+    }
+    if (el.id === 'atlasWahl') { const o = this.aktiv(); o.atlasRegion = el.value; this.speichern(); return this.neuZeichnen(); }
+    if (el.dataset.spalte) { this.atlasImport.spalten[el.dataset.spalte] = Number(el.value); return this.neuZeichnen(); }
+    if (el.id === 'atlasText' || /^r(Name|Rang|Klasse|Stand)$/.test(el.id)) return;
+    if (el.id === 'cfJahr') {                                         // Monatsansicht des Cashflows
+      this.cfJahr = Number(el.value);
+      $('#cfMonate').innerHTML = new CashflowAnsicht(this.aktiv(), Bewertung.analyse(this.aktiv()).prognose).monatsTabelle(this.cfJahr);
+      return;
+    }
     if (el.id === 'sort') { this.s.sort = el.value; this.speichern(); return this.renderObjekte(); }
     // Textfelder sind schon über "input" verarbeitet; erneutes Zeichnen würde den nächsten Klick verschlucken
     if (e.type === 'change' && el.matches('input:not([type=checkbox])')) return;
+    if (el.dataset.s === 'z') return this.onFestInput(el);
     if (el.dataset.s === 'e') return this.onEtfInput(el, e);
     const o = this.aktiv(); if (!o) return;
     if (el.dataset.check != null && el.dataset.check !== '') {       // Checkliste
@@ -3416,17 +4293,17 @@ class App {
     const einnahmen = k.jkmStellplatz > 0
       ? `<div class="note">Jahreskaltmiete ${Fmt.eur(k.jkm)}: Wohnraum ${Fmt.eur(k.jkmWohnen)} + Stellplätze ${Fmt.eur(k.jkmStellplatz)}</div>` : '';
     const pdf = `<details class="card"><summary>Als PDF exportieren</summary><div class="row">
-      ${[['eingaben','Eingaben'],['ergebnisse','Ergebnisse'],['etf','ETF-Vergleich'],['finanz','Finanzierung'],['plan','Tilgungsplan'],['besichtigung','Besichtigung']]
+      ${[['eingaben','Eingaben'],['ergebnisse','Ergebnisse'],['lage','Lage'],['etf','ETF-Vergleich'],['finanz','Finanzierung'],['plan','Tilgungsplan'],['besichtigung','Besichtigung']]
         .map(([id, t]) => `<label class="chk" style="flex:none;margin-right:8px"><input type="checkbox" data-pdf="${id}"${id === 'plan' ? '' : ' checked'}> ${t}</label>`).join('')}
       </div><button class="btn primary" data-action="pdf" style="margin-top:8px">PDF erstellen</button>
       <small class="fine">Es öffnet sich der Druckdialog. PC: Ziel „Als PDF speichern“ wählen. iPhone (Safari): Vorschau mit zwei Fingern aufziehen, dann Teilen → „In Dateien sichern“.</small></details>`;
     if (Nutzung.selbst(o)) {
-      box.innerHTML = new EigennutzungAnsicht(this, o, a, this.s.etf).seite({kopf:this.kopf(o), genau:this.genauKarte(a), pdf, score, kosten, hinweise, check, etf:this.etfKarte(o, a)});
+      box.innerHTML = new EigennutzungAnsicht(this, o, a, this.s.etf).seite({kopf:this.kopf(o), genau:this.genauKarte(a), pdf, score, kosten, hinweise, check, etf:this.etfKarte(o, a), verlauf:this.cashflowKarte(o, a)});
       return;
     }
     box.innerHTML = this.kopf(o) + this.genauKarte(a) + pdf + score
       + abschnitt('Rendite') + einnahmen + `<div class="kpis">${kpis1}</div><div class="kpis">${kpis2}</div>`
-      + abschnitt('Cashflow und Finanzierung') + `<div class="kpis">${kpis3}</div>`
+      + abschnitt('Cashflow und Finanzierung') + `<div class="kpis">${kpis3}</div>` + this.cashflowKarte(o, a)
       + abschnitt('Prognose') + this.prognoseKarte(o, a) + this.etfKarte(o, a)
       + abschnitt('Kosten und Steuer') + kosten + preis + steuer + this.abschreibungsKarte(o, a)
       + abschnitt('Prüfen') + hinweise + check
@@ -3454,6 +4331,13 @@ class App {
         <details><summary class="sub" style="cursor:pointer;margin-top:10px">Rechnung je Kalenderjahr anzeigen</summary>
         <div class="scroll">${this.tabelle(Rechenwege.jahre(p), Rechenwege.JAHRE_KOPF)}</div></details>
         <small class="fine">„Steuer“: positiv = Zahlung, negativ = Erstattung, ohne Steuer auf den Verkaufsgewinn. Cashflow = Zahlungen des Jahres abzüglich dieser Steuer, ohne Eigenkapital und Verkauf; in der IRR wird die Steuer zeitversetzt gebucht.</small></div>`;
+  }
+  // Monatlicher Cashflow über die Jahre; Startjahr der Monatsansicht = erstes volles Jahr
+  cashflowKarte(o, a) {
+    if (!a.prognose) return '';
+    const ansicht = new CashflowAnsicht(o, a.prognose), von = Monat.jahr(a.prognose.beginn), bis = CashflowVerlauf.letztesJahr(a.prognose);
+    const jahr = this.cfJahr >= von && this.cfJahr <= bis ? this.cfJahr : Math.min(bis, a.cf ? a.cf.jahr : von);
+    return ansicht.karte(jahr, $('main').clientWidth - 66);
   }
   // AfA-Grundlage, Vergleich mit verkürzter Restnutzungsdauer, Denkmal-AfA
   abschreibungsKarte(o, a) {
@@ -3496,29 +4380,45 @@ class App {
 
   /* ---------- Tab: ETF ---------- */
   renderEtf() {
-    const o = this.aktiv(), box = $('#view-etf'), vergleich = this.etfSeite === 'vergleich', a = this.s.etf;
-    const wahl = `<div><div class="schalter" role="group" aria-label="ETF-Bereich">${[['vergleich','Vergleich mit Objekt'], ['rechner','ETF-Rechner']]
-      .map(([id, t]) => `<button type="button" data-action="etf-seite" data-id="${id}" aria-pressed="${this.etfSeite === id}">${t}</button>`).join('')}</div></div>`;
+    const aktien = this.tab === 'aktien';                        // Aktien-Rechner oder Vergleich mit dem Objekt
+    const o = this.aktiv(), box = $('#view-' + (aktien ? 'aktien' : 'etf')), vergleich = !aktien, a = this.s.etf;
+    const wahl = vergleich ? `<p class="sub" style="margin-top:0">Der Vergleich nutzt die ETF-Annahmen des <button type="button" class="link" data-action="gehe" data-id="aktien">Aktien-Rechners</button>.</p>` : '';
     const gruppe = (titel, felder, offen) => `<details class="card"${offen ? ' open' : ''}><summary>${titel}</summary>
       <div class="fields">${felder.filter(f => !f.zeige || f.zeige(a)).map(f => this.feld(f, a[f.k], 'e', a)).join('')}</div></details>`;
     if (vergleich) {
-      box.innerHTML = wahl + (!o ? this.leer('Lege zuerst ein Objekt an. Der ETF-Rechner funktioniert auch ohne Objekt.')
+      box.innerHTML = wahl + (!o ? this.leer('Lege zuerst ein Objekt an. Der Aktien-Rechner funktioniert auch ohne Objekt.')
         : this.kopf(o) + gruppe('ETF-Annahmen für den Vergleich', FELDER_ETF_VERGLEICH.concat(FELDER_ETF_ANNAHMEN), true)
           + gruppe('Schwankung (Monte-Carlo)', FELDER_ETF_MC.filter(f => f.k !== 'zielbetrag').concat(FELDER_ETF_MC_IMMO), false)
           + `<p class="sub">Steuerangaben (Einkommen, Veranlagung, Kirchensteuer) kommen aus dem Objekt unter „Eingabe“.</p><div id="etfErg"></div>`);
     } else {
-      box.innerHTML = wahl + `<p class="sub">Unabhängig von deinen Objekten. Die ETF-Annahmen gelten auch für den Vergleich.</p>`
+      box.innerHTML = wahl + `<h2 style="margin:4px 0">Aktien-Rechner</h2><p class="sub" style="margin-top:0">Unabhängig von deinen Objekten. Die ETF-Annahmen gelten auch für den Vergleich im Immobilienkalkulator.</p>`
         + gruppe('Sparplan', FELDER_ETF_RECHNER, true) + gruppe('ETF-Annahmen', FELDER_ETF_ANNAHMEN, false) + gruppe('Schwankung (Monte-Carlo)', FELDER_ETF_MC, false) + gruppe('Steuer: persönliche Angaben', FELDER_ETF_PERSON, false)
         + '<div id="etfErg"></div>';
     }
     this.renderEtfErgebnis();
+  }
+  /* ---------- Bereich: Festzins-Rechner ---------- */
+  renderFest() {
+    const a = this.s.fest, gruppe = (titel, felder, offen) => `<details class="card"${offen ? ' open' : ''}><summary>${titel}</summary>
+      <div class="fields">${felder.map(f => this.feld(f, a[f.k], 'z', a)).join('')}</div></details>`;
+    $('#view-festzins').innerHTML = `<h2 style="margin:4px 0">Festzins-Rechner</h2><p class="sub" style="margin-top:0">Für Festgeld, Tagesgeld und Anleihen mit festem Zins. Unabhängig von deinen Objekten.</p>`
+      + gruppe('Anlage', FELDER_FEST, true) + gruppe('Steuer', FELDER_FEST_STEUER, false) + '<div id="festErg"></div>';
+    this.renderFestErgebnis();
+  }
+  renderFestErgebnis() {
+    const box = $('#festErg'); if (!box) return;
+    box.innerHTML = new FestzinsAnsicht(this.s.fest, SvgDiagramm.BILDSCHIRM, box.clientWidth - (window.innerWidth <= 520 ? 26 : 38)).seite();
+  }
+  onFestInput(el) {
+    this.s.fest[el.dataset.k] = this.eingabeWert(el);
+    this.speichern(); this.zeigeErklaerung(el); this.renderFestErgebnis();
   }
   // Nur die Ergebnisse neu aufbauen, damit die Eingabe den Fokus behält
   renderEtfErgebnis() {
     const box = $('#etfErg'); if (!box) return;
     const rand = window.innerWidth <= 520 ? 26 : 38;                 // Innenabstand der Karten
     const ansicht = new EtfAnsicht(this.s.etf, SvgDiagramm.BILDSCHIRM, box.clientWidth - rand);
-    if (this.etfSeite === 'rechner') box.innerHTML = ansicht.rechner(false, this.mcAktuell());
+    if (this.tab === 'aktien') box.innerHTML = ansicht.rechner(false, this.mcAktuell());
     else {
       const o = this.aktiv();
       box.innerHTML = ansicht.vergleich(o, Bewertung.analyse(o), false, this.mcvAktuell(o));
@@ -3534,12 +4434,12 @@ class App {
     setTimeout(() => {                                  // erst den Hinweis anzeigen, dann rechnen
       const schluessel = this.mcSchluessel();
       this.mc = {schluessel, ergebnis:MonteCarlo.simuliere(this.s.etf)};
-      if (this.tab === 'etf') { const y = window.scrollY; this.renderEtfErgebnis(); window.scrollTo(0, y); }
+      if (this.tab === 'aktien') { const y = window.scrollY; this.renderEtfErgebnis(); window.scrollTo(0, y); }
     }, 30);
   }
   // Das Vergleichsergebnis gilt nur für unveränderte Objektdaten und Annahmen
   mcvSchluessel(o) {
-    const objekt = Object.assign({}, o, {check:null, besichtigung:null, notizen:null});
+    const objekt = Object.assign({}, o, {check:null, besichtigung:null, notizen:null, geo:null, umfeld:null, atlasRegion:null});
     const annahmen = Object.assign({}, this.s.etf, {startkapital:null, sparrate:null, dynamik:null, startmonat:null, jahre:null, zielbetrag:null,
       veranlagung:null, kirchensteuer:null, zve:null});          // diese gelten nur für den freien Rechner
     return JSON.stringify([objekt, annahmen]);
@@ -3575,7 +4475,7 @@ class App {
       if (!aktuell) { this.mcvLaeuft = null; return; }           // Eingaben geändert: abbrechen
       if (!lauf.rechnung.weiter(120)) { this.zeigeFortschritt(); return setTimeout(portion, 0); }
       this.mcvLaeuft = null; uebernehme(schluessel, lauf.rechnung.ergebnis());
-      if (this.tab === 'etf' && this.etfSeite === 'vergleich' && this.aktiv() === o) {
+      if (this.tab === 'etf' && this.aktiv() === o) {
         const y = window.scrollY; this.renderEtfErgebnis(); window.scrollTo(0, y);
       }
     };
@@ -3589,6 +4489,181 @@ class App {
     return `<h3 class="abschnitt">Vergleich mit ETF-Anlage</h3>${new EtfAnsicht(this.s.etf, SvgDiagramm.BILDSCHIRM, 600).kurz(v)}
       <div class="card"><p class="sub" style="margin-top:0">${EtfAnsicht.MODUS_TEXT[this.s.etf.modus]}, ${Fmt.pct(this.s.etf.rendite, 1)} ETF-Rendite vor Inflation, nach Steuern. Der Score berücksichtigt diesen Vergleich nicht.</p>
       <button class="btn" data-action="etf-zeigen">Vergleich mit Diagrammen öffnen</button></div>`;
+  }
+
+  /* ---------- Tab: Karte und Lage ---------- */
+  renderLage() {
+    const o = this.aktiv(), box = $('#view-lage');
+    this.karte.entfernen();
+    const verortet = this.s.objekte.filter(x => x.geo);
+    box.innerHTML = (o ? this.kopfOhneSchalter(o) : '') + `<div class="card"><h2>Deutschlandkarte</h2>
+        <div id="karte" class="karte" role="region" aria-label="Deutschlandkarte mit deinen Objekten"></div>
+        <p class="sub" id="karteStatus">${verortet.length} von ${this.s.objekte.length} Objekten verortet. Roter Punkt: gewähltes Objekt.</p>
+        <div class="row"><button class="btn" data-action="karte-deutschland">Ganz Deutschland</button>${o && o.geo ? '<button class="btn" data-action="karte-objekt">Zum Objekt</button>' : ''}</div></div>`
+      + (o ? this.standortKarte(o) + this.makroKarte(o) + this.mikroKarte(o) : this.leer('Lege zuerst ein Objekt an.'))
+      + this.atlasKarte()
+      + `<details class="card"><summary>So entstehen die Empfehlungen</summary><ul>${Lagebewertung.METHODE.map(t => `<li>${t}</li>`).join('')}</ul></details>`;
+    const ok = this.karte.zeige($('#karte'), this.s.objekte, o && o.id,
+      id => { this.s.aktivId = id; this.speichern(); this.renderHeader(); this.neuZeichnen(); },
+      this.setzeModus ? (lat, lon) => this.setzeStandort(lat, lon) : null);
+    if (!ok) $('#karte').innerHTML = '<p class="sub" style="padding:16px">Die Karte braucht eine Internetverbindung und konnte nicht geladen werden.</p>';
+    else if (this.setzeModus && o && o.geo) this.karte.zoomAuf(o.geo);
+  }
+  kopfOhneSchalter(o) { return `<div class="sub" style="margin:0 2px 8px">${esc(o.name)}</div>`; }
+  standortKarte(o) {
+    const g = o.geo, m = this.lageMeldung && this.lageMeldung.id === o.id ? this.lageMeldung : null;
+    const status = !g ? '<p class="sub">Noch nicht verortet.</p>'
+      : `<p><strong>Verortet (${Standort.GENAUIGKEIT[g.genauigkeit]})</strong><br><span class="sub">${esc(g.anzeige || `${g.lat.toFixed(5)}, ${g.lon.toFixed(5)}`)}</span></p>`
+        + (Standort.veraltet(o) ? '<div class="note warn">Die Adresse wurde nach dem Verorten geändert. Bitte neu suchen.</div>' : '')
+        + (!Standort.landPasst(o) ? `<div class="note warn">Gefunden in ${esc(g.land)}, beim Objekt ist ${esc(BUNDESLAENDER[o.bundesland][0])} eingestellt. Bitte prüfen.</div>` : '')
+        + (g.genauigkeit === 'ort' ? '<div class="note warn">Nur der Ort wurde gefunden. Der Punkt ist nicht die Lage des Hauses.</div>' : '');
+    const auswahl = this.treffer && this.treffer.id === o.id
+      ? `<p class="sub">Mehrere oder ungenaue Treffer. Welcher ist richtig?</p>${this.treffer.liste.map((t, i) => `<button class="btn treffer" data-action="geo-wahl" data-id="${i}">${esc(t.anzeige)} <small>(${Standort.GENAUIGKEIT[t.genauigkeit]})</small></button>`).join('')}` : '';
+    return `<div class="card"><h2>Standort</h2>
+      <div class="fields">${this.feld({k:'ort', l:'Adresse (Straße Hausnummer, PLZ Ort)', t:'text', voll:true, i:'Wird beim Tippen auf „Adresse suchen“ an die Adresssuche von OpenStreetMap (Nominatim) gesendet. Sonst verlässt sie dein Gerät nicht. Keine Namen eintragen.'}, o.ort, 'o', o)}</div>
+      <div class="row" style="margin-top:10px"><button class="btn primary" data-action="geo-suchen">Adresse suchen</button>
+        <button class="btn" data-action="geo-setzen" aria-pressed="${!!this.setzeModus}">${this.setzeModus ? 'Setzen abbrechen' : 'Punkt auf Karte setzen'}</button></div>
+      ${this.setzeModus ? '<div class="note">Tippe auf der Karte oben genau auf das Haus. Vorher bei Bedarf hineinzoomen.</div>' : ''}
+      ${m ? `<div class="note ${m.typ}" role="status">${esc(m.text)}</div>` : ''}${auswahl}${status}
+      <small class="fine">Zum Suchen und für Karte und Umfeld werden Daten an Server von OpenStreetMap beziehungsweise Overpass übertragen.</small></div>`;
+  }
+  makroKarte(o) {
+    const a = this.atlas, vor = a.vorschlag(o.geo), gewaehlt = a.finde(o.atlasRegion);
+    const option = r => `<option value="${esc(r.name)}"${r.name === o.atlasRegion ? ' selected' : ''}>${esc(r.name)}</option>`;
+    const andere = a.regionen.filter(r => !vor.treffer.includes(r));
+    const wahl = !a.regionen.length ? '' : `<div class="fld"><label for="atlasWahl">Region im Zukunftsatlas</label><select id="atlasWahl"><option value="">– bitte wählen –</option>${
+      vor.treffer.length ? `<optgroup label="Passend zur Adresse">${vor.treffer.map(option).join('')}</optgroup><optgroup label="Alle übrigen">${andere.map(option).join('')}</optgroup>` : andere.map(option).join('')}</select></div>`;
+    const ort = o.geo ? (o.geo.kreis || o.geo.stadt) : '';
+    const hinweis = !o.geo ? '' : gewaehlt && vor.treffer.length && !vor.treffer.includes(gewaehlt) ? `<div class="note warn">Die Adresse liegt laut Suche in „${esc(ort)}“. Die gewählte Region passt namentlich nicht dazu.</div>`
+      : !gewaehlt && ort ? `<div class="note">Die Adresse liegt laut Suche in „${esc(ort)}“ (${o.geo.kreis ? 'Landkreis oder Kreis' : 'Stadt'}). ${a.regionen.length && !vor.eindeutig ? 'Bitte die richtige Region selbst wählen.' : ''}</div>` : '';
+    return `<div class="card"><h2>Makrolage: Stadt und Region</h2>${hinweis}${wahl}${LageAnsicht.makro(o, Lagebewertung.makro(o, gewaehlt, a.stand))}</div>`;
+  }
+  mikroKarte(o) {
+    const kann = Standort.genauGenug(o.geo) && !Standort.veraltet(o);
+    const laedt = this.umfeldLaeuft === o.id;
+    return `<div class="card"><h2>Mikrolage: Quartier</h2>
+      ${kann ? `<div class="row" style="margin-bottom:10px"><button class="btn${Umfeld.aktuell(o) ? '' : ' primary'}" data-action="umfeld-laden"${laedt ? ' disabled' : ''}>${laedt ? 'Lädt Umfeld …' : Umfeld.aktuell(o) ? 'Umfeld neu laden' : 'Umfeld laden'}</button></div>` : ''}
+      ${Standort.veraltet(o) ? '<p>Bitte zuerst die geänderte Adresse neu verorten.</p>' : LageAnsicht.mikro(o, Lagebewertung.mikro(o))}</div>`;
+  }
+  atlasKarte() {
+    const a = this.atlas, imp = this.atlasImport;
+    let vorschau = '';
+    if (imp) {
+      const kopf = imp.zeilen[0], erg = Zukunftsatlas.ausTabelle(imp.zeilen, imp.spalten);
+      const wahl = (k, titel) => `<div class="fld"><label for="sp-${k}">${titel}</label><select id="sp-${k}" data-spalte="${k}"><option value="-1">– keine –</option>${kopf.map((t, i) => `<option value="${i}"${imp.spalten[k] === i ? ' selected' : ''}>${esc(t || 'Spalte ' + (i + 1))}</option>`).join('')}</select></div>`;
+      const f = erg.fehler, brauchbar = imp.spalten.name >= 0 && (imp.spalten.rang >= 0 || imp.spalten.klasse >= 0) && erg.regionen.length > 0;
+      vorschau = `<h4>Spalten zuordnen</h4><div class="fields">${wahl('name', 'Name der Region')}${wahl('rang', 'Gesamtrang')}${wahl('klasse', 'Zukunftsklasse (1–8 oder Text)')}</div>
+        <p><strong>${erg.regionen.length} Regionen erkannt.</strong> ${f.ohneBewertung ? `${f.ohneBewertung} ohne gültigen Rang oder Klasse ausgelassen. ` : ''}${f.doppelt ? `${f.doppelt} doppelte Namen ausgelassen. ` : ''}Mit Klasse: ${erg.regionen.filter(r => r.klasse).length}, mit Rang: ${erg.regionen.filter(r => r.rang).length}.</p>
+        <div class="scroll">${this.tabelle(erg.regionen.slice(0, 5).map(r => [esc(r.name), r.rang ?? '–', r.klasse ?? '–']), ['Region (erste fünf)', 'Rang', 'Klasse'])}</div>
+        <p class="sub">Vergleiche die fünf Zeilen mit der Quelle, bevor du übernimmst.</p>
+        <div class="row"><button class="btn primary" data-action="atlas-uebernehmen"${brauchbar ? '' : ' disabled'}>Übernehmen</button><button class="btn" data-action="atlas-verwerfen">Verwerfen</button></div>`;
+    }
+    const m = this.atlasMeldung;
+    return `<details class="card" id="atlas"${imp || m ? ' open' : ''}><summary>Datenbank Zukunftsatlas (${a.regionen.length} Regionen)</summary>
+      <p class="sub">Die App enthält keine Prognos-Daten: Sie sind urheberrechtlich geschützt (Prognos AG / Handelsblatt). Du lädst sie selbst für deine eigene Nutzung. Sie bleiben in diesem Browser und stehen auch in deiner Backup-Datei; veröffentliche diese nicht.</p>
+      <p class="sub">Tabelle mit Überschriften einfügen (aus Excel kopiert oder CSV). Bietet die Datawrapper-Grafik einen Datendownload an, kannst du diese Datei laden.</p>
+      <p><a href="https://www.prognos.com/de/prognos-zukunftsatlas-2025" target="_blank" rel="noopener">Prognos Zukunftsatlas 2025 öffnen</a></p>
+      <textarea id="atlasText" rows="5" aria-label="Tabelle zum Zukunftsatlas" placeholder="Region;Rang;Zukunftsklasse"></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn" data-action="atlas-lesen">Text auswerten</button><button class="btn" data-action="atlas-datei">CSV-Datei wählen</button></div>
+      <input type="file" id="atlasDatei" accept=".csv,.tsv,.txt,text/csv,text/plain" style="display:none">
+      ${m ? `<div class="note ${m.typ}" role="status">${esc(m.text)}</div>` : ''}${vorschau}
+      <h4>Einzelne Region von Hand eintragen</h4>
+      <div class="fields">
+        <div class="fld"><label for="rName">Name, z. B. „München (Stadt)“ oder „München (Landkreis)“</label><input id="rName" type="text"></div>
+        <div class="fld"><label for="rRang">Gesamtrang (1–400)</label><input id="rRang" type="number" inputmode="numeric" min="1" max="400"></div>
+        <div class="fld"><label for="rKlasse">Zukunftsklasse</label><select id="rKlasse"><option value="">– unbekannt –</option>${Zukunftsatlas.KLASSEN.slice(1).map((t, i) => `<option value="${i + 1}">${i + 1}: ${t}</option>`).join('')}</select></div>
+        <div class="fld"><label for="rStand">Ausgabe des Atlas</label><input id="rStand" type="text" value="${esc(a.stand)}"></div>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn" data-action="atlas-eintragen">Eintragen</button>${a.regionen.length ? '<button class="btn danger" data-action="atlas-loeschen">Datenbank leeren</button>' : ''}</div></details>`;
+  }
+  atlasLesen(text) {
+    const zeilen = Zukunftsatlas.zerlege(text);
+    this.atlasMeldung = null; this.atlasImport = null;
+    if (zeilen.length < 2 || zeilen[0].length < 2) this.atlasMeldung = {typ:'warn', text:'Keine Tabelle erkannt. Nötig sind eine Zeile mit Überschriften und mindestens eine Datenzeile mit mehreren Spalten.'};
+    else this.atlasImport = {zeilen, spalten:Zukunftsatlas.erkenne(zeilen[0])};
+    this.neuZeichnen();
+  }
+  // Ändert die Datenbank und ordnet eindeutig passende Regionen noch nicht zugeordneten Objekten zu
+  atlasGeaendert(text) {
+    const ok = this.atlas.speichern();
+    this.s.objekte.forEach(o => this.ordneRegionZu(o));
+    this.speichern();
+    this.atlasMeldung = ok ? {typ:'ok', text} : {typ:'warn', text:'Speichern im Browser nicht möglich. Die Daten gelten nur bis zum Neuladen.'};
+    this.neuZeichnen();
+  }
+  ordneRegionZu(o) {
+    if (o.atlasRegion && this.atlas.finde(o.atlasRegion)) return;
+    const treffer = this.atlas.vorschlag(o.geo).eindeutig;
+    if (treffer) o.atlasRegion = treffer.name;
+  }
+  async geoSuchen() {
+    const o = this.aktiv(), adresse = o.ort.trim();
+    this.treffer = null; this.setzeModus = false;
+    const melde = (typ, text) => { this.lageMeldung = {id:o.id, typ, text}; if (this.tab === 'lage') this.neuZeichnen(); };
+    if (adresse.length < 3) return melde('warn', 'Bitte zuerst eine Adresse eintragen.');
+    if (this.sucheLaeuft) return;
+    this.sucheLaeuft = true; melde('', 'Suche läuft …');
+    try {
+      const liste = await Adresssuche.suche(adresse);
+      if (o.ort.trim() !== adresse) return melde('warn', 'Die Adresse wurde während der Suche geändert. Bitte erneut suchen.');
+      if (!liste.length) return melde('warn', 'Nichts gefunden. Schreibweise prüfen, z. B. „Musterstraße 1, 12345 Ort“, oder den Punkt auf der Karte setzen.');
+      // Nur ein hausgenauer Treffer wird ohne Rückfrage übernommen
+      if (liste.length === 1 && liste[0].genauigkeit === 'haus') { this.lageMeldung = null; return this.verorte(o, liste[0]); }
+      this.treffer = {id:o.id, liste}; this.lageMeldung = null;
+      if (this.tab === 'lage') this.neuZeichnen();
+    } catch (e) {
+      melde('warn', e.message && e.message.startsWith('Adresssuche') ? e.message : 'Keine Verbindung zur Adresssuche. Bitte Internetverbindung prüfen.');
+    } finally { this.sucheLaeuft = false; }
+  }
+  verorte(o, geo) {
+    const neu = Standort.normalisiere(geo);
+    // Andere Region als bisher: Zuordnung neu bestimmen
+    if (o.geo && (o.geo.kreis !== neu.kreis || o.geo.stadt !== neu.stadt)) o.atlasRegion = '';
+    o.geo = neu; this.treffer = null; this.ordneRegionZu(o); this.speichern();
+    if (this.tab === 'lage') { this.neuZeichnen(); this.karte.zoomAuf(o.geo); }
+  }
+  // Punkt von Hand: Angaben zu Ort und Kreis bleiben nur, wenn der Punkt nah am Suchtreffer liegt
+  setzeStandort(lat, lon) {
+    const o = this.aktiv();
+    this.setzeModus = false;
+    if (!Standort.gueltig(lat, lon)) { this.lageMeldung = {id:o.id, typ:'warn', text:'Der Punkt liegt außerhalb Deutschlands.'}; return this.neuZeichnen(); }
+    const alt = o.geo, nah = alt && Umfeld.abstand(lat, lon, {lat:alt.lat, lon:alt.lon}) < 2000;
+    this.lageMeldung = null;
+    this.verorte(o, {adresse:o.ort.trim(), lat, lon, anzeige:'', genauigkeit:'hand', stadt:nah ? alt.stadt : '', kreis:nah ? alt.kreis : '', land:nah ? alt.land : ''});
+  }
+  async umfeldLaden() {
+    const o = this.aktiv();
+    if (!Standort.genauGenug(o.geo) || Standort.veraltet(o) || this.umfeldLaeuft) return;
+    const geo = o.geo;
+    this.umfeldLaeuft = o.id; this.lageMeldung = null; this.neuZeichnen();
+    try { const u = await Umfeld.laden(geo); if (o.geo === geo) { o.umfeld = u; this.speichern(); } }
+    catch (e) { this.lageMeldung = {id:o.id, typ:'warn', text:/Umfeld/.test(e.message) ? e.message : 'Keine Verbindung zum Umfeld-Dienst. Bitte später erneut versuchen.'}; }
+    finally { this.umfeldLaeuft = null; if (this.tab === 'lage') this.neuZeichnen(); }
+  }
+  lageAktion(a, id) {
+    const o = this.aktiv();
+    if (a === 'geo-suchen') this.geoSuchen();
+    else if (a === 'geo-wahl') this.verorte(o, this.treffer.liste[Number(id)]);
+    else if (a === 'geo-setzen') { this.setzeModus = !this.setzeModus; this.neuZeichnen(); if (this.setzeModus) $('#karte').scrollIntoView({block:'center'}); }
+    else if (a === 'karte-deutschland') this.karte.deutschland();
+    else if (a === 'karte-objekt') this.karte.zoomAuf(o.geo);
+    else if (a === 'umfeld-laden') this.umfeldLaden();
+    else if (a === 'lage-uebernehmen') { const [feld, note] = id.split(':'); o[feld] = Number(note); this.speichern(); this.neuZeichnen(); }
+    else if (a === 'atlas-lesen') this.atlasLesen($('#atlasText').value);
+    else if (a === 'atlas-datei') $('#atlasDatei').click();
+    else if (a === 'atlas-verwerfen') { this.atlasImport = null; this.neuZeichnen(); }
+    else if (a === 'atlas-uebernehmen') {
+      const e = Zukunftsatlas.ausTabelle(this.atlasImport.zeilen, this.atlasImport.spalten);
+      this.atlas.uebernehme(e.regionen); this.atlasImport = null; this.atlasGeaendert(`${e.regionen.length} Regionen übernommen.`);
+    } else if (a === 'atlas-eintragen') {
+      const r = Zukunftsatlas.pruefeRegion({name:$('#rName').value, rang:$('#rRang').value, klasse:$('#rKlasse').value});
+      if (!r || (r.rang == null && r.klasse == null)) { this.atlasMeldung = {typ:'warn', text:'Bitte einen Namen und mindestens Rang (1–400) oder Klasse eintragen.'}; return this.neuZeichnen(); }
+      this.atlas.stand = $('#rStand').value.trim() || this.atlas.stand; this.atlas.uebernehme([r]);
+      if (!o || !o.atlasRegion) this.atlasGeaendert(`„${r.name}“ eingetragen. Wähle die Region oben aus, falls sie nicht automatisch zugeordnet wurde.`);
+      else this.atlasGeaendert(`„${r.name}“ eingetragen.`);
+    } else if (a === 'atlas-loeschen' && confirm('Alle Regionen aus der Datenbank entfernen?')) {
+      this.atlas.regionen = []; this.s.objekte.forEach(x => { x.atlasRegion = ''; }); this.atlasGeaendert('Datenbank geleert.');
+    }
   }
 
   /* ---------- Tab: Besichtigung ---------- */
@@ -3615,7 +4690,7 @@ class App {
   /* ---------- PDF-Export ---------- */
   fuelleBericht(bereiche) {
     const o = this.aktiv(); if (!o) return;
-    $('#druck').innerHTML = new PdfBericht(o, Bewertung.analyse(o), bereiche, this.s.etf, this.mcvAktuell(o)).html();
+    $('#druck').innerHTML = new PdfBericht(o, Bewertung.analyse(o), bereiche, this.s.etf, this.mcvAktuell(o), this.atlas).html();
   }
   // Druckt eine eigene Seite, z. B. den ETF-Rechner
   druckeSeite(inhalt, titel) {
@@ -3682,16 +4757,17 @@ class App {
   /* ---------- Tab: Backup ---------- */
   renderBackup() {
     $('#view-backup').innerHTML = `
+      <p><button class="btn" data-action="gehe" data-id="start">Zur Startseite</button></p>
       <div class="card"><h2>Daten sichern und übertragen</h2>
         <p>Die Daten liegen nur auf diesem Gerät (Browser). Um sie zwischen Computer und iPhone zu übertragen, exportiere eine Datei und importiere sie auf dem anderen Gerät.</p>
-        <div class="row"><button class="btn primary" data-action="export">Alle Objekte exportieren</button>
+        <div class="row"><button class="btn primary" data-action="export">Alle Daten exportieren</button>
         <button class="btn" data-action="import">Datei importieren</button></div>
         <input type="file" id="importDatei" accept="application/json,.json" style="display:none">
         <p class="sub">Beim Import werden Objekte mit gleicher Kennung ersetzt, neue werden ergänzt. Gespeicherte ETF-Annahmen aus der Datei werden übernommen.</p></div>
       <div class="card"><h2>Zurücksetzen</h2><button class="btn danger" data-action="alles-loeschen">Alle Objekte auf diesem Gerät löschen</button></div>`;
   }
   exportieren() {
-    const text = JSON.stringify({version:1, objekte:this.s.objekte, etf:this.s.etf}, null, 2);
+    const text = JSON.stringify({version:1, objekte:this.s.objekte, etf:this.s.etf, fest:this.s.fest, atlas:this.atlas.daten()}, null, 2);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], {type:'application/json'}));
     a.download = 'immobilien-backup-' + new Date().toISOString().slice(0, 10) + '.json';
@@ -3710,6 +4786,8 @@ class App {
           if (i >= 0) this.s.objekte[i] = n; else this.s.objekte.push(n);
         });
         if (d.etf) this.s.etf = Object.assign(Etf.standard(), d.etf);
+        if (d.fest) this.s.fest = Object.assign(Festzins.standard(), d.fest);
+        if (d.atlas) { const neu = new Zukunftsatlas(d.atlas); if (neu.regionen.length) { this.atlas.stand = neu.stand; this.atlas.uebernehme(neu.regionen); this.atlas.speichern(); } }
         if (!this.aktiv()) this.s.aktivId = this.s.objekte[0].id;
         this.speichern(); alert(d.objekte.length + ' Objekt(e) importiert.'); this.setTab('objekte');
       } catch (e) { alert('Die Datei konnte nicht gelesen werden.'); }
